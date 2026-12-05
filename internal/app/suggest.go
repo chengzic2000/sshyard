@@ -60,6 +60,7 @@ type suggestHost struct {
 	reading bool
 	at      time.Time
 	stale   bool
+	failed  bool
 	// used is when a terminal on it last completed (suggestState.used)
 	used int
 	// home is the folder ~ is, homeAsked set once it was asked for;
@@ -123,7 +124,7 @@ func (a *App) sawHistory(host string, h shellhist.History, at time.Time) {
 	}
 	st := a.suggests()
 	sh := st.host(host)
-	sh.files, sh.at, sh.stale = historyCmds(h), at, false
+	sh.files, sh.at, sh.stale, sh.failed = historyCmds(h), at, false, false
 	st.gen++
 }
 
@@ -131,7 +132,7 @@ func (a *App) sawHistory(host string, h shellhist.History, at time.Time) {
 // SSH or local, connected, typed into alone.
 func (a *App) canSuggest(cn *conn) bool {
 	return cn.kind == layout.Terminal && cn.s != nil && cn.tv != nil && !isStream(cn.host) &&
-		cn.s.Status().State == session.Connected && a.fanoutFrom(cn) == nil
+		cn.s.Status().State == session.Connected && (cn.xfer == nil || !cn.xfer.active()) && a.fanoutFrom(cn) == nil
 }
 
 // canListPaths reports whether the folders of cn's paths can be listed:
@@ -178,6 +179,15 @@ func (a *App) suggestFrame(c *ui.Context, cn *conn, focused bool, tb ui.Rect, m 
 	s.mode = a.settings.TerminalCompletion
 	s.on = s.mode != settings.CompletionOff && a.canSuggest(cn)
 	if !s.on || !focused || a.page != pageWorkspace {
+		r := s.command
+		if r != nil && (!r.waiting || a.unlock.after != nil) && a.commandTarget(a.winState, cn) {
+			// A credential dialog or another app can take native focus
+			// without changing the selected terminal or its draft.
+			if !r.clearBy.IsZero() {
+				r.clearBy, r.replaceFailed = time.Time{}, true
+			}
+			return
+		}
 		s.src = nil
 		s.clear()
 		return
@@ -190,13 +200,24 @@ func (a *App) suggestFrame(c *ui.Context, cn *conn, focused bool, tb ui.Rect, m 
 	s.src = connSuggest{a: a, cn: cn}
 	s.lists, s.gen = a.canListPaths(cn), st.gen
 	t := cn.s.Term
+	if connects := cn.s.Status().Connects; s.connects != connects {
+		s.reset(t)
+		s.connects, s.enterAt, s.paste = connects, 0, false
+	}
+	if tv.offset != 0 || tv.preedit != "" {
+		s.clear()
+		return
+	}
 	if ask {
 		s.capture(t)
 	}
 	s.refresh(t)
 	s.listPaths(ask)
 	if s.list.shows() {
+		s.cancelCommandSuggestion()
 		a.pathListView(c, cn, tb, m)
+	} else {
+		a.commandSuggestFrame(c, cn, tb, m)
 	}
 }
 
@@ -233,11 +254,11 @@ func (a *App) readSuggestHistory(cn *conn, now time.Time) {
 		}
 		cmds := historyCmds(hist)
 		a.post(func() {
-			h.reading = false
+			h.reading, h.failed = false, err != nil
 			if err == nil {
 				h.files = cmds
-				st.gen++
 			}
+			st.gen++
 		})
 	}()
 }
@@ -248,13 +269,13 @@ type connSuggest struct {
 	cn *conn
 }
 
-// suggest takes the commands of cn's host first, its lines run before
+// history takes the commands of cn's host first, its lines run before
 // its history files', then those of the other hosts, the last completed
 // on first. The history files are read once something is typed, so a
 // terminal no one types in never runs a command for them.
-func (s connSuggest) suggest(input string) string {
+func (s connSuggest) history(input string) commandMatches {
 	if strings.TrimSpace(input) == "" {
-		return ""
+		return commandMatches{}
 	}
 	s.a.readSuggestHistory(s.cn, time.Now())
 	st := s.a.suggests()
@@ -268,11 +289,12 @@ func (s connSuggest) suggest(input string) string {
 	slices.SortFunc(others, func(x, y *suggestHost) int {
 		return cmp.Or(cmp.Compare(y.used, x.used), strings.Compare(x.id, y.id))
 	})
-	srcs := [][]string{own.ran, own.files}
+	hits := commandMatches{loading: own.reading && own.files == nil, unavailable: own.failed}
+	hits.add(input, "", own.ran, own.files)
 	for _, h := range others {
-		srcs = append(srcs, h.ran, h.files)
+		hits.add(input, h.id, h.ran, h.files)
 	}
-	return cmdline.Suggest(input, srcs...)
+	return hits
 }
 
 // ran keeps the line run, but one starting with a blank, which shells

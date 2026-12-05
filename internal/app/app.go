@@ -1115,6 +1115,9 @@ func (a *App) Close() {
 	}
 	for id, c := range a.conns {
 		a.clip.forget(id)
+		if c.tv != nil {
+			c.tv.suggest.cancelCommandSuggestion()
+		}
 		if c.kind == layout.AI {
 			a.StopAI(c.id)
 		}
@@ -1653,6 +1656,9 @@ func (a *App) closeSession(id int) {
 // finishCloseSession removes a pane after its history has been saved.
 func (a *App) finishCloseSession(c *conn) {
 	id := c.id
+	if c.tv != nil {
+		c.tv.suggest.cancelCommandSuggestion()
+	}
 	defer a.enterOf(id)()
 	a.clip.forget(id)
 	if a.clipAsk != nil && a.clipAsk.pane == id {

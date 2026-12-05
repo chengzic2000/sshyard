@@ -49,6 +49,7 @@ type Modes struct {
 // and working-directory reports (OSC 7 / OSC 1337).
 type PromptSignal struct {
 	OSC133Seen   bool
+	AtPrompt     bool   // the latest OSC 133 mark is A or B
 	PromptSeq    uint64 // OSC 133;A count
 	CmdStartSeq  uint64 // OSC 133;C count
 	CmdDoneSeq   uint64 // OSC 133;D count
@@ -108,6 +109,7 @@ type Terminal struct {
 	cwdReports   uint64 // how many directory reports came, the same one too
 	remoteHost   string // OSC 1337 RemoteHost's host
 	osc133Seen   bool
+	atPrompt     bool
 	promptSeq    uint64
 	cmdStartSeq  uint64
 	cmdDoneSeq   uint64
@@ -203,6 +205,7 @@ func (t *Terminal) reset() {
 	t.modes = Modes{CursorVisible: true, AutoWrap: true}
 	t.style, t.styleSet = CursorBlock, false
 	t.cursorBlink = true
+	t.atPrompt = false
 	t.g0Graphics, t.g1Graphics, t.shiftOut = false, false, false
 	t.resetTabs()
 	t.onlyOSC = false
@@ -291,6 +294,7 @@ func (t *Terminal) PromptSignal() PromptSignal {
 	defer t.mu.Unlock()
 	return PromptSignal{
 		OSC133Seen:   t.osc133Seen,
+		AtPrompt:     t.atPrompt,
 		PromptSeq:    t.promptSeq,
 		CmdStartSeq:  t.cmdStartSeq,
 		CmdDoneSeq:   t.cmdDoneSeq,

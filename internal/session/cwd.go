@@ -56,6 +56,11 @@ func idleBody(tag string) string {
 		`set -- $(sed "s/.*) //" "$d/stat" 2>/dev/null); [ -n "$6" ] || exit 1; [ "$6" = "$3" ] && echo idle || echo busy; exit 0`)
 }
 
+func editorBody(tag string) string {
+	return matchShell(tag, "",
+		`set -- $(sed "s/.*) //" "$d/stat" 2>/dev/null); [ -n "$6" ] && [ "$5" != 0 ] && [ "$6" = "$3" ] || exit 1; exe=$(readlink "$d/exe") || exit 1; case ${exe##*/} in bash|zsh|fish) printf "%s\n" "${exe##*/}"; exit 0;; *) exit 1;; esac`)
+}
+
 // shellBody finds the shell as cwdBody does and runs then with d its
 // directory in /proc (p); it exits 1 when it finds none.
 func shellBody(tag, then string) string { return matchShell(tag, "", then) }

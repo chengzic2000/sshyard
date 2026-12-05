@@ -30,7 +30,7 @@ func TestPromptSignalOSC133(t *testing.T) {
 
 	// Mark B sets OSC133Seen without incrementing prompt/command counters.
 	term.WriteString("\x1b]133;B\x07")
-	if got := term.PromptSignal(); !got.OSC133Seen || got.PromptSeq != 0 || got.CmdStartSeq != 0 || got.CmdDoneSeq != 0 {
+	if got := term.PromptSignal(); !got.OSC133Seen || !got.AtPrompt || got.PromptSeq != 0 || got.CmdStartSeq != 0 || got.CmdDoneSeq != 0 {
 		t.Fatalf("after B: %+v", got)
 	}
 
@@ -39,13 +39,13 @@ func TestPromptSignalOSC133(t *testing.T) {
 		term := New(40, 4)
 		term.WriteString("pre\x1b]133;A" + end + "\x1b]133;A;cl=m;aid=1" + end)
 		got := term.PromptSignal()
-		if !got.OSC133Seen || got.PromptSeq != 2 || got.CmdStartSeq != 0 || got.CmdDoneSeq != 0 {
+		if !got.OSC133Seen || !got.AtPrompt || got.PromptSeq != 2 || got.CmdStartSeq != 0 || got.CmdDoneSeq != 0 {
 			t.Fatalf("end %q after A: %+v", end, got)
 		}
 
 		term.WriteString("\x1b]133;C" + end)
 		got = term.PromptSignal()
-		if got.CmdStartSeq != 1 || got.CmdDoneSeq != 0 {
+		if got.AtPrompt || got.CmdStartSeq != 1 || got.CmdDoneSeq != 0 {
 			t.Fatalf("end %q after C: %+v", end, got)
 		}
 

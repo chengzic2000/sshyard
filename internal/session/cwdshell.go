@@ -198,6 +198,23 @@ func (s *Session) ProbeShellIdle(ctx context.Context) (bool, error) {
 	return parseShellIdle(out)
 }
 
+// ProbeShellEditor identifies this SSH terminal's foreground line editor
+// through the existing Linux probe channel. A login-shell setting alone
+// cannot tell which process owns the PTY.
+func (s *Session) ProbeShellEditor(ctx context.Context) (string, error) {
+	out, found, err := s.probeShell(ctx, editorBody)
+	if err != nil {
+		return "", err
+	}
+	if found {
+		switch shell := strings.TrimSpace(out); shell {
+		case "bash", "zsh", "fish":
+			return shell, nil
+		}
+	}
+	return "", ErrNoShellIdle
+}
+
 func parseShellIdle(out string) (bool, error) {
 	switch strings.TrimSpace(out) {
 	case "idle":

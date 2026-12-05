@@ -38,8 +38,12 @@ type fakeSource struct {
 	es   []cmdline.Entry
 }
 
-func (f *fakeSource) suggest(input string) string { return cmdline.Suggest(input, f.cmds) }
-func (f *fakeSource) ran(line string)             { f.runs = append(f.runs, line) }
+func (f *fakeSource) history(input string) commandMatches {
+	var hits commandMatches
+	hits.add(input, "", f.cmds)
+	return hits
+}
+func (f *fakeSource) ran(line string) { f.runs = append(f.runs, line) }
 func (f *fakeSource) entries(word string) ([]cmdline.Entry, string, listState) {
 	_, base, ok := cmdline.Dir(word, "/home/u", "/home/u")
 	if !ok {
@@ -323,19 +327,19 @@ func TestConnSuggestOrder(t *testing.T) {
 	st.host("web").files = []string{"tail -f /var/log/syslog"}
 	st.host("db").files = []string{"tail -n 50 app.log", "psql -U admin"}
 
-	if got := web.suggest("tail "); got != "-f /var/log/syslog" {
-		t.Errorf("own history: %q", got)
+	if got := web.history("tail ").items; len(got) == 0 || got[0].line != "tail -f /var/log/syslog" {
+		t.Errorf("own history: %v", got)
 	}
 	web.ran("tail -n 5 x")
-	if got := web.suggest("tail "); got != "-n 5 x" {
-		t.Errorf("own line run: %q", got)
+	if got := web.history("tail ").items; len(got) == 0 || got[0].line != "tail -n 5 x" {
+		t.Errorf("own line run: %v", got)
 	}
-	if got := web.suggest("psql"); got != " -U admin" {
-		t.Errorf("another host's: %q", got)
+	if got := web.history("psql").items; len(got) != 1 || got[0] != (commandMatch{"psql -U admin", "db"}) {
+		t.Errorf("another host's: %v", got)
 	}
 	db.ran(" export TOKEN=x")
-	if got := db.suggest("export"); got != "" {
-		t.Errorf("a line with a leading blank was kept: %q", got)
+	if got := db.history("export").items; len(got) != 0 {
+		t.Errorf("a line with a leading blank was kept: %v", got)
 	}
 	web.ran("ls")
 	web.ran("tail -n 5 x")

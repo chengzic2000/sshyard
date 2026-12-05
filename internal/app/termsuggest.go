@@ -34,9 +34,7 @@ import (
 
 // suggestSource is what a terminal completes from, its pane's host's.
 type suggestSource interface {
-	// suggest is the rest of the newest command run before that starts
-	// as input does, "" for none.
-	suggest(input string) string
+	history(input string) commandMatches
 	// ran is told the line Enter runs at a prompt.
 	ran(line string)
 	// entries are the entries of the folder of the path word, and the
@@ -81,7 +79,13 @@ type termSuggest struct {
 	known   bool
 	sentGen uint64
 	// fresh is set as text is typed, for the path list to open by itself
-	fresh bool
+	fresh        bool
+	connects     int
+	promptSignal vt.PromptSignal
+	history      commandMatches
+	historySel   int // one-based once the user selects a history candidate
+	dismissed    string
+	command      *commandSuggestion
 	// What refresh found last: the input typed at the prompt (at), at
 	// the line's end or not (atEnd), and the rest of the command
 	// suggested for it (ghost), shown at the cursor's cell gx, gy. hint
@@ -146,7 +150,9 @@ func (s *termSuggest) enabled() bool {
 // clear forgets what refresh found, for a view that does not complete.
 func (s *termSuggest) clear() {
 	s.at, s.input, s.ghost = false, "", ""
+	s.historySel, s.dismissed = 0, ""
 	s.list.open = false
+	s.cancelCommandSuggestion()
 }
 
 // capture takes, before the first key of a line, the text before the
@@ -167,6 +173,7 @@ func (s *termSuggest) capture(t *vt.Terminal) {
 		paste := s.paste || m.BracketedPaste
 		if readsLine(m, paste, t.CwdReports(), s.enterAt, before) {
 			s.prompt, s.paste, s.known = before, paste, true
+			s.promptSignal = t.PromptSignal()
 		}
 	}
 }
@@ -175,6 +182,10 @@ func (s *termSuggest) capture(t *vt.Terminal) {
 // Enter runs the line, told to src, and Ctrl+C drops it; text typed adds
 // to line, and may open the path list by itself.
 func (s *termSuggest) sent(t *vt.Terminal, b []byte) {
+	if len(b) != 0 {
+		s.cancelCommandSuggestion()
+		s.historySel, s.dismissed = 0, ""
+	}
 	switch {
 	case len(b) == 0:
 		return
@@ -206,6 +217,8 @@ func (s *termSuggest) sent(t *vt.Terminal, b []byte) {
 // pasted notes text pasted, before it is sent: lines run, none told to
 // src, or text inserted, as the shell takes it.
 func (s *termSuggest) pasted(t *vt.Terminal, text string) {
+	s.cancelCommandSuggestion()
+	s.historySel, s.dismissed = 0, ""
 	if strings.ContainsAny(text, "\r\n") {
 		s.reset(t)
 		return
@@ -257,9 +270,13 @@ func (s *termSuggest) refresh(t *vt.Terminal) {
 		return
 	}
 	if s.hintIn != input || s.hintGen != s.gen {
-		s.hint, s.hintIn, s.hintGen = s.src.suggest(input), input, s.gen
+		s.history, s.hintIn, s.hintGen = s.src.history(input), input, s.gen
+		s.hint = ""
+		if len(s.history.items) > 0 {
+			s.hint = s.history.items[0].line[len(input):]
+		}
 	}
-	if s.hint != "" && snap.CursorVisible && ghostFits(after, s.hint) {
+	if s.command == nil && s.hint != "" && s.atEnd && s.dismissed != input && snap.CursorVisible && ghostFits(after, s.hint) {
 		s.ghost, s.gx, s.gy = s.hint, snap.CursorX, snap.CursorY
 	}
 }
@@ -294,6 +311,10 @@ func (s *termSuggest) listPaths(open bool) {
 	}
 	fresh := s.fresh
 	s.fresh = false
+	if !open && (!l.open || l.auto) && (s.showsHistory() || s.command != nil || historyInputKind(s.input) == historyDescription) {
+		l.open = false
+		return
+	}
 	arg := cmdline.Last(s.input)
 	ok, dirs := arg.Path()
 	if open && !ok && arg.Cmd != "" && !strings.HasPrefix(arg.Word, "-") {
@@ -364,6 +385,9 @@ func (v *termView) suggestKey(k ui.Key, mods ui.Modifiers) bool {
 			return true
 		}
 	}
+	if mods == 0 && v.commandSuggestKey(k) {
+		return true
+	}
 	if !acceptsGhost(k, mods) {
 		return false
 	}
@@ -415,7 +439,7 @@ func (v *termView) typeText(text string) {
 // origin.
 func (v *termView) paintGhost(p *ui.Painter, snap *vt.Snapshot, ox, oy float32, pal *theme.Terminal, focused bool) {
 	s := &v.suggest
-	if !focused || s.ghost == "" || v.offset != 0 || v.preedit != "" || snap.CursorX != s.gx || snap.CursorY != s.gy || snap.CursorY >= len(snap.Lines) {
+	if !focused || s.ghost == "" || s.showsHistory() || v.offset != 0 || v.preedit != "" || snap.CursorX != s.gx || snap.CursorY != s.gy || snap.CursorY >= len(snap.Lines) {
 		return
 	}
 	cols := snap.Cols

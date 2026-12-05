@@ -869,9 +869,9 @@ func (v *termView) clearScreen() bool {
 	return true
 }
 
-func (v *termView) send(b []byte) {
+func (v *termView) send(b []byte) error {
 	if len(b) == 0 {
-		return
+		return nil
 	}
 	v.blink.at = time.Time{}
 	if v.scrollOnKey {
@@ -879,9 +879,11 @@ func (v *termView) send(b []byte) {
 	}
 	v.selected = false
 	v.dragScroll = 0
-	if _, err := v.target.Write(b); errors.Is(err, session.ErrInputBusy) && v.inputError != nil {
+	_, err := v.target.Write(b)
+	if errors.Is(err, session.ErrInputBusy) && v.inputError != nil {
 		v.inputError(errSnippetBusy)
 	}
+	return err
 }
 
 // reports says whether the program gets the mouse: it asked, the view is

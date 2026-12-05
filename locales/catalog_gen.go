@@ -21071,11 +21071,11 @@ func (msgs Messages) TerminalCompletion() string {
 	return Catalog.Format(msgs.locale, "terminalCompletion", nil)
 }
 
-// TerminalCompletionNote says "Shows the rest of a command run before, dimmed after the cursor; → or End types it. Paths list the folder's entries…"
+// TerminalCompletionNote says "Suggestions show a recent matching command after the cursor. Suggestions and paths also shows a history list and comp…"
 // in the language the app shows.
 func TerminalCompletionNote() string { return In(i18n.Locale()).TerminalCompletionNote() }
 
-// TerminalCompletionNote says "Shows the rest of a command run before, dimmed after the cursor; → or End types it. Paths list the folder's entries…"
+// TerminalCompletionNote says "Suggestions show a recent matching command after the cursor. Suggestions and paths also shows a history list and comp…"
 // in the language of msgs.
 func (msgs Messages) TerminalCompletionNote() string {
 	return Catalog.Format(msgs.locale, "terminalCompletionNote", nil)
@@ -21149,6 +21149,136 @@ func CompletionNoFolder() string { return In(i18n.Locale()).CompletionNoFolder()
 // in the language of msgs.
 func (msgs Messages) CompletionNoFolder() string {
 	return Catalog.Format(msgs.locale, "completionNoFolder", nil)
+}
+
+// CompletionAI says "Convert text to command with AI"
+// in the language the app shows.
+func CompletionAI() string { return In(i18n.Locale()).CompletionAI() }
+
+// CompletionAI says "Convert text to command with AI"
+// in the language of msgs.
+func (msgs Messages) CompletionAI() string {
+	return Catalog.Format(msgs.locale, "completionAI", nil)
+}
+
+// CompletionAIWorking says "AI is converting text to a command…"
+// in the language the app shows.
+func CompletionAIWorking() string { return In(i18n.Locale()).CompletionAIWorking() }
+
+// CompletionAIWorking says "AI is converting text to a command…"
+// in the language of msgs.
+func (msgs Messages) CompletionAIWorking() string {
+	return Catalog.Format(msgs.locale, "completionAIWorking", nil)
+}
+
+// CompletionHistoryUnavailable says "Command history is unavailable."
+// in the language the app shows.
+func CompletionHistoryUnavailable() string { return In(i18n.Locale()).CompletionHistoryUnavailable() }
+
+// CompletionHistoryUnavailable says "Command history is unavailable."
+// in the language of msgs.
+func (msgs Messages) CompletionHistoryUnavailable() string {
+	return Catalog.Format(msgs.locale, "completionHistoryUnavailable", nil)
+}
+
+// CompletionRisk says "Risk: {risk}"
+// in the language the app shows.
+func CompletionRisk(risk string) string { return In(i18n.Locale()).CompletionRisk(risk) }
+
+// CompletionRisk says "Risk: {risk}"
+// in the language of msgs.
+func (msgs Messages) CompletionRisk(risk string) string {
+	return Catalog.Format(msgs.locale, "completionRisk", map[string]any{"risk": risk})
+}
+
+// CompletionReplacing says "Replacing the terminal input…"
+// in the language the app shows.
+func CompletionReplacing() string { return In(i18n.Locale()).CompletionReplacing() }
+
+// CompletionReplacing says "Replacing the terminal input…"
+// in the language of msgs.
+func (msgs Messages) CompletionReplacing() string {
+	return Catalog.Format(msgs.locale, "completionReplacing", nil)
+}
+
+// CompletionReplaceFailed says "Could not replace the terminal input. Try again."
+// in the language the app shows.
+func CompletionReplaceFailed() string { return In(i18n.Locale()).CompletionReplaceFailed() }
+
+// CompletionReplaceFailed says "Could not replace the terminal input. Try again."
+// in the language of msgs.
+func (msgs Messages) CompletionReplaceFailed() string {
+	return Catalog.Format(msgs.locale, "completionReplaceFailed", nil)
+}
+
+// CompletionInsertCommand says "Replace input with command without running it"
+// in the language the app shows.
+func CompletionInsertCommand() string { return In(i18n.Locale()).CompletionInsertCommand() }
+
+// CompletionInsertCommand says "Replace input with command without running it"
+// in the language of msgs.
+func (msgs Messages) CompletionInsertCommand() string {
+	return Catalog.Format(msgs.locale, "completionInsertCommand", nil)
+}
+
+// CompletionOtherHost says "Another host"
+// in the language the app shows.
+func CompletionOtherHost() string { return In(i18n.Locale()).CompletionOtherHost() }
+
+// CompletionOtherHost says "Another host"
+// in the language of msgs.
+func (msgs Messages) CompletionOtherHost() string {
+	return Catalog.Format(msgs.locale, "completionOtherHost", nil)
+}
+
+// CompletionSensitive says "Remove sensitive information from the description and try again."
+// in the language the app shows.
+func CompletionSensitive() string { return In(i18n.Locale()).CompletionSensitive() }
+
+// CompletionSensitive says "Remove sensitive information from the description and try again."
+// in the language of msgs.
+func (msgs Messages) CompletionSensitive() string {
+	return Catalog.Format(msgs.locale, "completionSensitive", nil)
+}
+
+// CompletionInvalidReply says "The model did not return a valid single-line command."
+// in the language the app shows.
+func CompletionInvalidReply() string { return In(i18n.Locale()).CompletionInvalidReply() }
+
+// CompletionInvalidReply says "The model did not return a valid single-line command."
+// in the language of msgs.
+func (msgs Messages) CompletionInvalidReply() string {
+	return Catalog.Format(msgs.locale, "completionInvalidReply", nil)
+}
+
+// CompletionRateLimited says "The provider is receiving too many requests. Try again later."
+// in the language the app shows.
+func CompletionRateLimited() string { return In(i18n.Locale()).CompletionRateLimited() }
+
+// CompletionRateLimited says "The provider is receiving too many requests. Try again later."
+// in the language of msgs.
+func (msgs Messages) CompletionRateLimited() string {
+	return Catalog.Format(msgs.locale, "completionRateLimited", nil)
+}
+
+// CompletionAIFailed says "Could not generate a command."
+// in the language the app shows.
+func CompletionAIFailed() string { return In(i18n.Locale()).CompletionAIFailed() }
+
+// CompletionAIFailed says "Could not generate a command."
+// in the language of msgs.
+func (msgs Messages) CompletionAIFailed() string {
+	return Catalog.Format(msgs.locale, "completionAIFailed", nil)
+}
+
+// CompletionKeepOriginal says "Keep original input"
+// in the language the app shows.
+func CompletionKeepOriginal() string { return In(i18n.Locale()).CompletionKeepOriginal() }
+
+// CompletionKeepOriginal says "Keep original input"
+// in the language of msgs.
+func (msgs Messages) CompletionKeepOriginal() string {
+	return Catalog.Format(msgs.locale, "completionKeepOriginal", nil)
 }
 
 // SearchRemoteFiles says "Search Remote Files"

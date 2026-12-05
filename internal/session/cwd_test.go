@@ -88,6 +88,48 @@ func TestCwdScriptUntagged(t *testing.T) {
 	}
 }
 
+func TestEditorBodyRequiresForegroundShell(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no sh")
+	}
+	if err := exec.Command("sh", "-c", `printf 'a\0b\0' | grep -qzx b`).Run(); err != nil {
+		t.Skip("this grep has no -z")
+	}
+	root := t.TempDir()
+	proc := filepath.Join(root, "101")
+	if err := os.Mkdir(proc, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(proc, "environ"), []byte(TagEnv+"=editor\x00"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, exe, tty, foreground, want string
+	}{
+		{"ready", "/bin/bash", "34816", "101", "bash"},
+		{"busy", "/bin/bash", "34816", "102", ""},
+		{"no tty", "/bin/bash", "0", "101", ""},
+		{"unknown", "/usr/bin/python", "34816", "101", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stat := "101 (editor) S 100 101 101 " + tc.tty + " " + tc.foreground
+			if err := os.WriteFile(filepath.Join(proc, "stat"), []byte(stat), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			link := filepath.Join(proc, "exe")
+			if err := os.Symlink(tc.exe, link); err != nil {
+				t.Fatal(err)
+			}
+			defer os.Remove(link)
+			script := strings.Replace(editorBody("editor"), "p=/proc", "p="+ShellQuote(root), 1)
+			out, err := exec.Command("sh", "-c", script).Output()
+			if strings.TrimSpace(string(out)) != tc.want || (err == nil) != (tc.want != "") {
+				t.Fatalf("probe = %q, %v; want %q", out, err, tc.want)
+			}
+		})
+	}
+}
+
 // TestShellCwd: the shell is tagged, and ShellCwd asks the server for
 // that tag's directory; a server that finds none is ErrNoCwd.
 func TestShellCwd(t *testing.T) {

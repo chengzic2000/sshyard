@@ -54,6 +54,7 @@ func (a *App) frameView(c *ui.Context, w *winState) {
 	m := locales.In(c.Locale())
 	// What toasts would tell, which may name hosts, waits for the unlock.
 	locked := a.ready() && a.lockGate(c)
+	a.cancelInactiveCommandSuggestions()
 	if !locked && sheets {
 		for _, t := range a.toasts {
 			c.AddToast(t(m))
