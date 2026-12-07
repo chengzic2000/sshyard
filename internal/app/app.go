@@ -36,6 +36,7 @@ import (
 	"github.com/Licoy/sshyard/internal/localkeys"
 	"github.com/Licoy/sshyard/internal/netproxy"
 	"github.com/Licoy/sshyard/internal/rdp"
+	"github.com/Licoy/sshyard/internal/rdplaunch"
 	"github.com/Licoy/sshyard/internal/session"
 	"github.com/Licoy/sshyard/internal/settings"
 	"github.com/Licoy/sshyard/internal/termlog"
@@ -346,7 +347,11 @@ type App struct {
 	unlock     unlockState
 	known      *session.KnownHosts
 	rdpCerts   *rdp.KnownCerts
-	conns      map[int]*conn
+	// rdpLauncher opens RDP hosts in the Windows client, made on first
+	// use; sysDesktops counts the clients running, by host ID. UI thread.
+	rdpLauncher *rdplaunch.Launcher
+	sysDesktops map[string]int
+	conns       map[int]*conn
 	// cwdSeq counts the directory reports of terminals
 	cwdSeq   int
 	nextConn int
@@ -625,8 +630,9 @@ type App struct {
 	// aiWait is the AI request timeout field, in seconds.
 	aiWait float64
 	// aiCalls is the tool-call limit field, empty for the default.
-	aiCalls   string
-	aiModeIdx int
+	aiCalls      string
+	aiCallsFocus bool
+	aiModeIdx    int
 	// review is the review model's settings controls.
 	review   reviewControls
 	aiHold   focusHold
@@ -742,7 +748,7 @@ type App struct {
 
 // New opens the app's data.
 func New(p Platform) (*App, error) {
-	a := &App{p: p, conns: map[int]*conn{}, pool: session.NewPool(), typed: map[string]string{}, typedGen: map[string]int{}, skipKeys: map[string]bool{}, rememberKeys: map[string]localkeys.Remembered{}, lk: localkeys.Open(""), sections: map[string]*bool{}, temps: map[string]assets.Host{}, pct: map[int]*float32{}, fwds: map[string]*fwdRun{}, fwdOpen: map[string]bool{}, metrics: map[string]*session.Collector{}, aiRecent: map[string]int{}}
+	a := &App{p: p, conns: map[int]*conn{}, pool: session.NewPool(), typed: map[string]string{}, typedGen: map[string]int{}, skipKeys: map[string]bool{}, rememberKeys: map[string]localkeys.Remembered{}, lk: localkeys.Open(""), sections: map[string]*bool{}, temps: map[string]assets.Host{}, pct: map[int]*float32{}, fwds: map[string]*fwdRun{}, fwdOpen: map[string]bool{}, metrics: map[string]*session.Collector{}, aiRecent: map[string]int{}, sysDesktops: map[string]int{}}
 	a.initWindows()
 	a.logo = appicon.Bitmap()
 	a.awake = awake.New(p.Awake)
@@ -1159,6 +1165,12 @@ func (a *App) open(hostID string, kind layout.Kind, at openAt, from *conn) (int,
 
 // openIn is open, with dir the folder a local terminal starts in.
 func (a *App) openIn(hostID string, kind layout.Kind, at openAt, from *conn, dir string) (int, error) {
+	if kind == layout.Terminal && a.systemDesktop() {
+		// An RDP host's "terminal" is its desktop, here in the Windows client.
+		if h, ok := a.host(hostID); ok && isDesktop(h) {
+			return 0, a.openSystemDesktop(h)
+		}
+	}
 	if ex := a.singleAt(kind, at); ex != nil {
 		return a.reuse(ex, hostID, 0)
 	}

@@ -64,7 +64,7 @@ func (a *App) prefAgents(c *ui.Context, m locales.Messages, tok theme.Tokens, s 
 			return
 		}
 		g.row(m.FieldPort(), "", func() {
-			if ui.NumberInput(c.Key("mcpport"), &a.mcpPort, 1024, 65535, 1).Label(m.FieldPort()).Changed() {
+			if formNumberInput(c.Key("mcpport"), &a.mcpPort, 1024, 65535, 1, m.FieldPort(), false) {
 				s.MCPPort = int(a.mcpPort)
 				*changed = true
 			}

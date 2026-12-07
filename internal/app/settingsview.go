@@ -8,6 +8,7 @@ import (
 	"github.com/Licoy/sshyard/internal/fonts"
 	"github.com/Licoy/sshyard/internal/icons"
 	"github.com/Licoy/sshyard/internal/keymap"
+	"github.com/Licoy/sshyard/internal/rdplaunch"
 	"github.com/Licoy/sshyard/internal/settings"
 	"github.com/Licoy/sshyard/internal/theme"
 	"github.com/Licoy/sshyard/locales"
@@ -586,18 +587,18 @@ func (a *App) prefTerminal(c *ui.Context, m locales.Messages, tok theme.Tokens, 
 			}
 		})
 		g.row(m.FontSize(), m.FontSizeNote(), func() {
-			if ui.NumberInput(c.Key("font"), &a.fontChoice, settings.MinFontSize, settings.MaxFontSize, 1).Changed() {
+			if formNumberInput(c.Key("font"), &a.fontChoice, settings.MinFontSize, settings.MaxFontSize, 1, m.FontSize(), false) {
 				s.TerminalFontSize = int(a.fontChoice)
 				*changed = true
 			}
 		})
 		g.row(m.TerminalLineHeight(), m.TerminalLineHeightNote(), func() {
-			if ui.NumberInput(c.Key("lineheight"), &a.lineChoice, settings.MinLineHeight, settings.MaxLineHeight, 5).Label(m.TerminalLineHeight()).Changed() {
+			if formNumberInput(c.Key("lineheight"), &a.lineChoice, settings.MinLineHeight, settings.MaxLineHeight, 5, m.TerminalLineHeight(), false) {
 				s.TerminalLineHeight, *changed = int(a.lineChoice), true
 			}
 		})
 		g.row(m.TerminalCharWidth(), m.TerminalCharWidthNote(), func() {
-			if ui.NumberInput(c.Key("charwidth"), &a.widthChoice, settings.MinCharWidth, settings.MaxCharWidth, 5).Label(m.TerminalCharWidth()).Changed() {
+			if formNumberInput(c.Key("charwidth"), &a.widthChoice, settings.MinCharWidth, settings.MaxCharWidth, 5, m.TerminalCharWidth(), false) {
 				s.TerminalCharWidth, *changed = int(a.widthChoice), true
 			}
 		})
@@ -645,7 +646,7 @@ func (a *App) prefTerminal(c *ui.Context, m locales.Messages, tok theme.Tokens, 
 	})
 	a.settingsSection(c, tok, icons.Reconnect, m.ConnectionSection(), func(g *settingsGroup) {
 		g.row(m.KeepAlive(), "", func() {
-			if ui.NumberInput(c.Key("keep"), &a.keepChoice, 0, 600, 5).Changed() {
+			if formNumberInput(c.Key("keep"), &a.keepChoice, 0, 600, 5, m.KeepAlive(), false) {
 				s.KeepAliveSeconds = int(a.keepChoice)
 				*changed = true
 			}
@@ -657,6 +658,21 @@ func (a *App) prefTerminal(c *ui.Context, m locales.Messages, tok theme.Tokens, 
 				*changed = true
 			}
 		})
+		if rdplaunch.Supported {
+			g.row(m.RdpClient(), m.RdpClientNote(), func() {
+				choice := 0
+				if s.RDPClient == settings.RDPClientSystem {
+					choice = 1
+				}
+				if formSegmented(c.Key("rdpclient"), &choice, false, m.RdpClientBuiltIn(), m.RdpClientSystem()).Label(m.RdpClient()).Changed() {
+					s.RDPClient = ""
+					if choice == 1 {
+						s.RDPClient = settings.RDPClientSystem
+					}
+					*changed = true
+				}
+			})
+		}
 		g.row(m.ReturnToFolder(), m.ReturnToFolderNote(), func() {
 			on := s.ReturnToFolder
 			if formSwitch(c.Key("returndir"), &on).Label(m.ReturnToFolder()).Changed() {
@@ -699,7 +715,7 @@ func (a *App) prefTerminal(c *ui.Context, m locales.Messages, tok theme.Tokens, 
 			}
 		})
 		g.row(m.Osc52Limit(), m.Osc52LimitHint(), func() {
-			if ui.NumberInput(c.Key("osc52max"), &a.osc52KiB, 64, 8192, 64).Changed() {
+			if formNumberInput(c.Key("osc52max"), &a.osc52KiB, 64, 8192, 64, m.Osc52Limit(), false) {
 				s.OSC52MaxBytes = int(a.osc52KiB) << 10
 				*changed = true
 			}
@@ -740,13 +756,17 @@ func (a *App) prefMonitoring(c *ui.Context, m locales.Messages, tok theme.Tokens
 		g.row(m.MetricsMount(), m.MetricsMountNote(), func() {
 			in := formTextInput(c.Key("metmount"), &a.metMount).Label(m.MetricsMount())
 			focused := in.Focused()
+			focusLeft := in.FocusLeft()
 			// Enter, or the caret leaving the field. Typing restarts
 			// the remote command, so it waits for one of those.
-			if in.Submitted() || (a.metMountFocus && !focused) {
+			switch {
+			case in.Submitted() || focusLeft || (a.metMountFocus && !focused):
 				if s.MetricsMount != a.metMount {
 					s.MetricsMount = a.metMount
 					*changed = true
 				}
+			case focused && a.metMount != s.MetricsMount && in.Shortcut(0, ui.KeyEscape):
+				a.metMount = s.MetricsMount
 			}
 			a.metMountFocus = focused
 		})
@@ -766,7 +786,7 @@ func (a *App) prefFiles(c *ui.Context, m locales.Messages, tok theme.Tokens, s *
 			}
 		})
 		g.row(m.TransferConcurrency(), m.TransferConcurrencyHint(), func() {
-			if ui.NumberInput(c.Key("conc"), &a.concChoice, 1, 10, 1).Changed() {
+			if formNumberInput(c.Key("conc"), &a.concChoice, 1, 10, 1, m.TransferConcurrency(), false) {
 				s.TransferConcurrency = int(a.concChoice)
 				*changed = true
 			}
@@ -778,7 +798,7 @@ func (a *App) prefFiles(c *ui.Context, m locales.Messages, tok theme.Tokens, s *
 			}
 		})
 		g.row(m.OpenConfirmMB(), m.OpenConfirmHint(), func() {
-			if ui.NumberInput(c.Key("openmb"), &a.openMBChoice, 1, 1024, 1).Changed() {
+			if formNumberInput(c.Key("openmb"), &a.openMBChoice, 1, 1024, 1, m.OpenConfirmMB(), false) {
 				s.OpenConfirmMB = int(a.openMBChoice)
 				*changed = true
 			}

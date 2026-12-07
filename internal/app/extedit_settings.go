@@ -81,16 +81,22 @@ func (a *App) prefFilesMore(c *ui.Context, g *settingsGroup, m locales.Messages,
 	g.row(m.UploadFileMode(), m.UploadFileModeNote(), func() {
 		in := formTextInput(c.Key("upmode"), &a.upMode).Label(m.UploadFileMode()).Placeholder(m.UploadFileModeKeep()).Width(96)
 		focused := in.Focused()
+		focusLeft := in.FocusLeft()
 		// Enter, or the caret leaving the field: a half-typed mode is
 		// not applied to the uploads queued meanwhile.
-		if in.Submitted() || (a.upModeFocus && !focused) {
+		switch {
+		case in.Submitted() || focusLeft || (a.upModeFocus && !focused):
 			if mode, ok := uploadModeText(a.upMode); !ok {
 				a.upMode = s.UploadFileMode
 				a.toast(func(m locales.Messages) ui.Toast { return ui.Toast{Title: m.UploadFileModeInvalid(), Type: "error"} })
-			} else if mode != s.UploadFileMode {
-				s.UploadFileMode, *changed = mode, true
+			} else {
 				a.upMode = mode
+				if mode != s.UploadFileMode {
+					s.UploadFileMode, *changed = mode, true
+				}
 			}
+		case focused && a.upMode != s.UploadFileMode && in.Shortcut(0, ui.KeyEscape):
+			a.upMode = s.UploadFileMode
 		}
 		a.upModeFocus = focused
 	})

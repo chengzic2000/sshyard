@@ -29,9 +29,13 @@ func (a *App) SetMaximized(on bool) { a.post(func() { a.main.maximized = on }) }
 // on the band's middle, the traffic lights' line (barLine).
 func (a *App) titleBar(c *ui.Context, m locales.Messages, tok theme.Tokens, clear bool) {
 	bar := c.TitleBar()
-	// Moving the window should leave keyboard input with the current pane.
+	// Moving the window should leave keyboard input with the current pane,
+	// while clicking the bar on Settings lets focused fields blur and commit.
 	row := ui.Row(c.Key("titlebar")).Height(bandHeight(c)).Shrink(0).FillWidth().AlignItems(ui.Center).
-		DragWindow().KeepFocus()
+		DragWindow()
+	if a.page != pageSettings {
+		row.KeepFocus()
+	}
 	if a.hasBackground() || !clear {
 		row.Background(a.chromeFill(tok.Sidebar))
 	}

@@ -135,7 +135,7 @@ func (a *App) aiSettings(c *ui.Context, m locales.Messages, tok theme.Tokens, s 
 			}
 		})
 		g.row(m.AiContextLines(), "", func() {
-			if ui.NumberInput(c.Key("ailines"), &a.aiLines, 50, 2000, 10).Changed() {
+			if formNumberInput(c.Key("ailines"), &a.aiLines, 50, 2000, 10, m.AiContextLines(), false) {
 				s.AIContextLines = int(a.aiLines)
 				*changed = true
 			}
@@ -143,21 +143,35 @@ func (a *App) aiSettings(c *ui.Context, m locales.Messages, tok theme.Tokens, s 
 		g.row(m.AiMaxToolCalls(), m.AiMaxToolCallsNote(), func() {
 			in := formTextInput(c.Key("aicalls"), &a.aiCalls).Label(m.AiMaxToolCalls()).
 				Placeholder(strconv.Itoa(settings.DefaultMaxToolCalls)).Width(88)
-			if in.Changed() {
-				if v, ok := maxToolCallsValue(a.aiCalls); ok {
-					s.AIMaxToolCalls = v
-					*changed = true
+			focused := in.Focused()
+			focusLeft := in.FocusLeft()
+			cur := maxToolCallsText(s.AIMaxToolCalls)
+			switch {
+			case in.Submitted() || focusLeft || (a.aiCallsFocus && !focused):
+				if v, ok := maxToolCallsCommit(a.aiCalls); ok {
+					a.aiCalls = maxToolCallsText(v)
+					if !sameIntPtr(s.AIMaxToolCalls, v) {
+						s.AIMaxToolCalls = v
+						*changed = true
+					}
+				} else {
+					a.aiCalls = cur
 				}
+			case focused && a.aiCalls != cur && in.Shortcut(0, ui.KeyEscape):
+				a.aiCalls = cur
+			case !focused && a.aiCalls != cur:
+				a.aiCalls = cur
 			}
+			a.aiCallsFocus = focused
 		})
 		g.row(m.AiRequestTimeout(), m.AiRequestTimeoutNote(), func() {
-			if ui.NumberInput(c.Key("aiwait"), &a.aiWait, settings.AIRequestTimeoutMin, settings.AIRequestTimeoutMax, 10).Label(m.AiRequestTimeout()).Changed() {
+			if formNumberInput(c.Key("aiwait"), &a.aiWait, settings.AIRequestTimeoutMin, settings.AIRequestTimeoutMax, 10, m.AiRequestTimeout(), false) {
 				s.AIRequestTimeout = int(a.aiWait)
 				*changed = true
 			}
 		})
 		g.row(m.AiAuditDays(), "", func() {
-			if ui.NumberInput(c.Key("aidays"), &a.aiDays, 1, 3650, 1).Changed() {
+			if formNumberInput(c.Key("aidays"), &a.aiDays, 1, 3650, 1, m.AiAuditDays(), false) {
 				s.AIAuditRetentionDays = int(a.aiDays)
 				*changed = true
 			}
@@ -434,7 +448,7 @@ func (a *App) providerAdvanced(c *ui.Context, m locales.Messages, tok theme.Toke
 	param := func(key, label string, on *bool, v *float64, lo, hi, step float64) {
 		ui.Row(c.Key(key)).Gap(theme.Space(3)).AlignItems(ui.Center).FillWidth().Children(func() {
 			formCheckbox(c.Key("on"), on, label).Width(180)
-			ui.NumberInput(c.Key("v"), v, lo, hi, step).Label(label).Disabled(!*on)
+			formNumberInput(c.Key("v"), v, lo, hi, step, label, !*on)
 		})
 	}
 	ui.Column(c).Gap(theme.Space(2)).FillWidth().Padding(theme.Space(2), 0, 0, 0).Children(func() {
@@ -812,6 +826,41 @@ func maxToolCallsValue(text string) (*int, bool) {
 		return nil, false
 	}
 	return &n, true
+}
+
+// maxToolCallsCommit parses the field on Enter or blur: empty is the default
+// (nil), 0 is no limit, whole numbers above AIMaxToolCallsMax clamp to the cap,
+// and negative or non-integer text is rejected so the field restores its value.
+func maxToolCallsCommit(text string) (*int, bool) {
+	if v, ok := maxToolCallsValue(text); ok {
+		return v, true
+	}
+	trimmed := strings.TrimSpace(text)
+	n, err := strconv.Atoi(trimmed)
+	if (err == nil && n > settings.AIMaxToolCallsMax) || (errors.Is(err, strconv.ErrRange) && allDigits(strings.TrimPrefix(trimmed, "+"))) {
+		cap := settings.AIMaxToolCallsMax
+		return &cap, true
+	}
+	return nil, false
+}
+
+func allDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := range len(s) {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func sameIntPtr(a, b *int) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
 // maxToolCallsText is the setting as the field shows it, empty when unset

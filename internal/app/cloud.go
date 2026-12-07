@@ -1150,7 +1150,7 @@ func (a *App) targetFields(c *ui.Context, m locales.Messages, tok theme.Tokens, 
 			})
 		}
 		ui.Field(c, m.BackupKeep(), func() {
-			ui.NumberInput(c.Key("bt:keep"), &f.keep, 0, settings.BackupKeepMax, 1).Label(m.BackupKeep())
+			formNumberInput(c.Key("bt:keep"), &f.keep, 0, settings.BackupKeepMax, 1, m.BackupKeep(), false)
 		})
 	})
 	ui.Text(c, m.BackupKeepNote()).FontSize(theme.Footnote).TextColor(tok.TextMuted)

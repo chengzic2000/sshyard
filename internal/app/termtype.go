@@ -40,9 +40,13 @@ func (a *App) termTypeRow(c *ui.Context, m locales.Messages, tok theme.Tokens, s
 		}
 		in := formTextInput(c.Key("termtypetext"), &a.termText).Placeholder(session.DefaultTerm).Label(m.TermType()).Width(180)
 		focused := in.Focused()
+		focusLeft := in.FocusLeft()
 		text := strings.TrimSpace(a.termText)
-		if (in.Submitted() || a.termFocus && !focused) && session.TermOK(text) && text != cur {
-			s.TerminalType, *changed = text, true
+		if (in.Submitted() || focusLeft || (a.termFocus && !focused)) && session.TermOK(text) {
+			a.termText = text
+			if text != cur {
+				s.TerminalType, *changed = text, true
+			}
 		}
 		a.termFocus = focused
 		if text != "" && !session.TermOK(text) {

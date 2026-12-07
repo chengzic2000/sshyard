@@ -6943,11 +6943,11 @@ func (msgs Messages) AiMaxToolCalls() string {
 	return Catalog.Format(msgs.locale, "aiMaxToolCalls", nil)
 }
 
-// AiMaxToolCallsNote says "Pauses for your go-ahead at the limit. Enter 0 for no limit; leave empty for the default"
+// AiMaxToolCallsNote says "Pauses for your go-ahead at the limit (1–10000). Enter 0 for no limit; leave empty for the default"
 // in the language the app shows.
 func AiMaxToolCallsNote() string { return In(i18n.Locale()).AiMaxToolCallsNote() }
 
-// AiMaxToolCallsNote says "Pauses for your go-ahead at the limit. Enter 0 for no limit; leave empty for the default"
+// AiMaxToolCallsNote says "Pauses for your go-ahead at the limit (1–10000). Enter 0 for no limit; leave empty for the default"
 // in the language of msgs.
 func (msgs Messages) AiMaxToolCallsNote() string {
 	return Catalog.Format(msgs.locale, "aiMaxToolCallsNote", nil)
@@ -6973,11 +6973,11 @@ func (msgs Messages) AiRequestTimeout() string {
 	return Catalog.Format(msgs.locale, "aiRequestTimeout", nil)
 }
 
-// AiRequestTimeoutNote says "How long to wait for a reply to start, or for its next part, before the request fails"
+// AiRequestTimeoutNote says "How long to wait for a reply to start, or for its next part, before the request fails (10–1800 s)"
 // in the language the app shows.
 func AiRequestTimeoutNote() string { return In(i18n.Locale()).AiRequestTimeoutNote() }
 
-// AiRequestTimeoutNote says "How long to wait for a reply to start, or for its next part, before the request fails"
+// AiRequestTimeoutNote says "How long to wait for a reply to start, or for its next part, before the request fails (10–1800 s)"
 // in the language of msgs.
 func (msgs Messages) AiRequestTimeoutNote() string {
 	return Catalog.Format(msgs.locale, "aiRequestTimeoutNote", nil)
@@ -22925,4 +22925,114 @@ func TabCommandDoneTabs(count int) string { return In(i18n.Locale()).TabCommandD
 // in the language of msgs.
 func (msgs Messages) TabCommandDoneTabs(count int) string {
 	return Catalog.Format(msgs.locale, "tabCommandDoneTabs", map[string]any{"count": count})
+}
+
+// RdpClient says "Open RDP hosts in"
+// in the language the app shows.
+func RdpClient() string { return In(i18n.Locale()).RdpClient() }
+
+// RdpClient says "Open RDP hosts in"
+// in the language of msgs.
+func (msgs Messages) RdpClient() string {
+	return Catalog.Format(msgs.locale, "rdpClient", nil)
+}
+
+// RdpClientNote says "Remote Desktop Connection is the client that comes with Windows. Hosts behind a proxy or jump hosts are reached throu…"
+// in the language the app shows.
+func RdpClientNote() string { return In(i18n.Locale()).RdpClientNote() }
+
+// RdpClientNote says "Remote Desktop Connection is the client that comes with Windows. Hosts behind a proxy or jump hosts are reached throu…"
+// in the language of msgs.
+func (msgs Messages) RdpClientNote() string {
+	return Catalog.Format(msgs.locale, "rdpClientNote", nil)
+}
+
+// RdpClientBuiltIn says "SSHYard"
+// in the language the app shows.
+func RdpClientBuiltIn() string { return In(i18n.Locale()).RdpClientBuiltIn() }
+
+// RdpClientBuiltIn says "SSHYard"
+// in the language of msgs.
+func (msgs Messages) RdpClientBuiltIn() string {
+	return Catalog.Format(msgs.locale, "rdpClientBuiltIn", nil)
+}
+
+// RdpClientSystem says "Remote Desktop Connection"
+// in the language the app shows.
+func RdpClientSystem() string { return In(i18n.Locale()).RdpClientSystem() }
+
+// RdpClientSystem says "Remote Desktop Connection"
+// in the language of msgs.
+func (msgs Messages) RdpClientSystem() string {
+	return Catalog.Format(msgs.locale, "rdpClientSystem", nil)
+}
+
+// RdpOpenInSystem says "Open in Remote Desktop Connection"
+// in the language the app shows.
+func RdpOpenInSystem() string { return In(i18n.Locale()).RdpOpenInSystem() }
+
+// RdpOpenInSystem says "Open in Remote Desktop Connection"
+// in the language of msgs.
+func (msgs Messages) RdpOpenInSystem() string {
+	return Catalog.Format(msgs.locale, "rdpOpenInSystem", nil)
+}
+
+// RdpOpenBuiltIn says "Open in SSHYard"
+// in the language the app shows.
+func RdpOpenBuiltIn() string { return In(i18n.Locale()).RdpOpenBuiltIn() }
+
+// RdpOpenBuiltIn says "Open in SSHYard"
+// in the language of msgs.
+func (msgs Messages) RdpOpenBuiltIn() string {
+	return Catalog.Format(msgs.locale, "rdpOpenBuiltIn", nil)
+}
+
+// RdpOpenedInSystem says "{name} opened in Remote Desktop Connection"
+// in the language the app shows.
+func RdpOpenedInSystem(name string) string { return In(i18n.Locale()).RdpOpenedInSystem(name) }
+
+// RdpOpenedInSystem says "{name} opened in Remote Desktop Connection"
+// in the language of msgs.
+func (msgs Messages) RdpOpenedInSystem(name string) string {
+	return Catalog.Format(msgs.locale, "rdpOpenedInSystem", map[string]any{"name": name})
+}
+
+// RdpSystemFailed says "Couldn't start Remote Desktop Connection: {error}"
+// in the language the app shows.
+func RdpSystemFailed(error string) string { return In(i18n.Locale()).RdpSystemFailed(error) }
+
+// RdpSystemFailed says "Couldn't start Remote Desktop Connection: {error}"
+// in the language of msgs.
+func (msgs Messages) RdpSystemFailed(error string) string {
+	return Catalog.Format(msgs.locale, "rdpSystemFailed", map[string]any{"error": error})
+}
+
+// RdpSystemHint says "Opens in Windows Remote Desktop Connection, which checks the server's certificate and shows the desktop. Change this …"
+// in the language the app shows.
+func RdpSystemHint() string { return In(i18n.Locale()).RdpSystemHint() }
+
+// RdpSystemHint says "Opens in Windows Remote Desktop Connection, which checks the server's certificate and shows the desktop. Change this …"
+// in the language of msgs.
+func (msgs Messages) RdpSystemHint() string {
+	return Catalog.Format(msgs.locale, "rdpSystemHint", nil)
+}
+
+// NumberDecrease says "Decrease"
+// in the language the app shows.
+func NumberDecrease() string { return In(i18n.Locale()).NumberDecrease() }
+
+// NumberDecrease says "Decrease"
+// in the language of msgs.
+func (msgs Messages) NumberDecrease() string {
+	return Catalog.Format(msgs.locale, "numberDecrease", nil)
+}
+
+// NumberIncrease says "Increase"
+// in the language the app shows.
+func NumberIncrease() string { return In(i18n.Locale()).NumberIncrease() }
+
+// NumberIncrease says "Increase"
+// in the language of msgs.
+func (msgs Messages) NumberIncrease() string {
+	return Catalog.Format(msgs.locale, "numberIncrease", nil)
 }

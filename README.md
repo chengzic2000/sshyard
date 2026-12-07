@@ -43,6 +43,7 @@ SSHYard is a native desktop SSH / SFTP client for macOS, Windows and Linux, brin
   - Command suggestions from the host's shell history as you type, accepted with → or End, and a list of the folder's files to complete paths from
   - Telnet, serial ports and local terminals besides SSH (PowerShell, CMD, Git Bash and WSL on Windows)
   - Windows remote desktops (RDP) in a tab or pane, at the pane's size, with clipboard text, TLS or Network Level Authentication, through a proxy or SSH jump hosts
+  - On Windows, RDP hosts can open in the system's Remote Desktop Connection instead, with the saved password and through the same proxy or jump hosts
   - Open a local terminal in a folder with `sshyard --path <folder>`, or choose SSHYard in Finder's Open With for a folder; running it again while the app is open uses the existing window
   - Shared connections across panes on the same host, with automatic reconnection that acts at once on a network change or wake from sleep and returns the shell to its folder
 

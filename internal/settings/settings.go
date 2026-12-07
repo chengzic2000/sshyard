@@ -52,6 +52,10 @@ type Settings struct {
 	TerminalFontSize    int  `json:"terminalFontSize"`
 	KeepAliveSeconds    int  `json:"keepAliveSeconds"`
 	AutoReconnect       bool `json:"autoReconnect"`
+	// RDPClient is what opens RDP hosts: "" the app's own desktop pane,
+	// RDPClientSystem the remote desktop client that comes with Windows
+	// (Windows only; elsewhere it is ignored).
+	RDPClient string `json:"rdpClient,omitempty"`
 	// ReturnToFolder takes an SSH terminal whose connection came back
 	// to the folder its shell was in before, as the shell reported it.
 	ReturnToFolder bool    `json:"returnToFolder"`
@@ -703,6 +707,9 @@ func (s Settings) MaxToolCalls() int {
 	return min(max(*s.AIMaxToolCalls, 0), AIMaxToolCallsMax)
 }
 
+// RDPClientSystem opens RDP hosts in the client that comes with Windows.
+const RDPClientSystem = "system"
+
 const (
 	// OSC52Allow lets a remote program copy to the clipboard.
 	OSC52Allow = "allow"
@@ -925,6 +932,9 @@ func (s *Settings) Normalize() {
 	}
 	if s.KeepAliveSeconds < 0 || s.KeepAliveSeconds > 600 {
 		s.KeepAliveSeconds = d.KeepAliveSeconds
+	}
+	if s.RDPClient != RDPClientSystem {
+		s.RDPClient = ""
 	}
 	if s.TerminalType = strings.TrimSpace(s.TerminalType); s.TerminalType == session.DefaultTerm || !session.TermOK(s.TerminalType) {
 		s.TerminalType = ""

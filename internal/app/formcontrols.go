@@ -1,8 +1,13 @@
 package app
 
 import (
+	"math"
+	"strconv"
+	"strings"
+
 	"github.com/Licoy/sshyard/internal/icons"
 	"github.com/Licoy/sshyard/internal/theme"
+	"github.com/Licoy/sshyard/locales"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -127,4 +132,129 @@ func segmentedControl(c *ui.Context, selected *int, disabled bool, labels []stri
 		}
 	})
 	return parts.Track
+}
+
+type numberInputKey struct{}
+
+type numberInputState struct {
+	text    string
+	synced  float64
+	focused bool
+}
+
+func numberDecimals(step float64) int {
+	if s := strconv.FormatFloat(step, 'f', -1, 64); strings.Contains(s, ".") {
+		return len(s) - strings.IndexByte(s, '.') - 1
+	}
+	return 0
+}
+
+func clampNumber(v, lo, hi float64, decimals int) float64 {
+	v = math.Max(lo, math.Min(hi, v))
+	p := math.Pow(10, float64(decimals))
+	v = math.Round(v*p) / p
+	v = math.Max(lo, math.Min(hi, v))
+	if v == 0 {
+		v = 0 // avoid -0
+	}
+	return v
+}
+
+func parseNumber(s string) (float64, bool) {
+	v, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0, false
+	}
+	return v, true
+}
+
+// formNumberInput edits *value within [lo, hi], stepping by step on Up/Down
+// and the −/+ buttons. Typed text is committed and clamped to [lo, hi] on
+// Enter or when focus leaves the field rather than on each intermediate
+// keystroke; invalid or empty text restores *value.
+func formNumberInput(c *ui.Context, value *float64, lo, hi, step float64, label string, disabled bool) bool {
+	t := c.Theme()
+	m := locales.In(c.Locale())
+	decimals := numberDecimals(step)
+	format := func(v float64) string { return strconv.FormatFloat(v, 'f', decimals, 64) }
+
+	row := ui.Row(c).Gap(t.Space(1)).Shrink(0).AlignItems(ui.Center).Disabled(disabled)
+	st := ui.Local(row, numberInputKey{}, func() numberInputState {
+		return numberInputState{text: format(*value), synced: *value}
+	})
+	if *value != st.synced {
+		st.text = format(*value)
+		st.synced = *value
+	}
+	rowDisabled := row.IsDisabled()
+	changed := false
+	set := func(v float64) {
+		v = clampNumber(v, lo, hi, decimals)
+		if v != *value {
+			*value = v
+			changed = true
+		}
+		st.synced = *value
+		st.text = format(*value)
+	}
+	commit := func() {
+		if v, ok := parseNumber(st.text); ok {
+			set(v)
+		} else {
+			st.synced = *value
+			st.text = format(*value)
+		}
+	}
+	stepBase := func() float64 {
+		if v, ok := parseNumber(st.text); ok {
+			return clampNumber(v, lo, hi, decimals)
+		}
+		return *value
+	}
+
+	row.Children(func() {
+		in := ui.TextInput(c.Key("in"), &st.text).Width(t.Space(20)).Shrink(1).MinWidth(0)
+		if label != "" {
+			in.Label(label)
+		}
+		focused := in.Focused()
+		focusLeft := in.FocusLeft()
+		if !rowDisabled {
+			switch {
+			case in.Submitted() || focusLeft || (st.focused && !focused):
+				commit()
+			case focused && st.text != format(*value) && in.Shortcut(0, ui.KeyEscape):
+				st.text = format(*value)
+			case in.Shortcut(0, ui.KeyUp):
+				set(stepBase() + step)
+			case in.Shortcut(0, ui.KeyDown):
+				set(stepBase() - step)
+			case !focused && st.text != format(*value):
+				st.text = format(*value)
+			}
+			st.focused = focused
+		} else {
+			st.focused = false
+			if st.text != format(*value) {
+				st.text = format(*value)
+			}
+		}
+
+		cur := stepBase()
+		for _, b := range []struct {
+			key, glyph, tip string
+			delta           float64
+		}{
+			{"dec", "−", m.NumberDecrease(), -step},
+			{"inc", "+", m.NumberIncrease(), step},
+		} {
+			off := rowDisabled || (b.delta < 0 && cur <= lo) || (b.delta > 0 && cur >= hi)
+			btn := formDisabled(ui.Button(c.Key(b.key), b.glyph), off).
+				Padding(t.Space(1), t.Space(2)).Label(b.tip).TextColor(t.Text)
+			if !off && btn.Clicked() {
+				set(stepBase() + b.delta)
+			}
+		}
+	})
+	return changed
 }

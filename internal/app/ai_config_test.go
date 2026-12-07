@@ -18,6 +18,7 @@ import (
 	"github.com/Licoy/sshyard/internal/keychain"
 	"github.com/Licoy/sshyard/internal/settings"
 	"github.com/Licoy/sshyard/locales"
+	"github.com/egoist/mygo/ui"
 )
 
 func TestAIReviewUsesSelectedProviderAndNoneAsks(t *testing.T) {
@@ -391,6 +392,94 @@ func TestMaxToolCallsValue(t *testing.T) {
 		if got := maxToolCallsText(n); got != want {
 			t.Fatalf("%v shows as %q, want %q", n, got, want)
 		}
+	}
+}
+
+func TestMaxToolCallsCommit(t *testing.T) {
+	for _, c := range []struct {
+		in    string
+		unset bool
+		want  int
+		ok    bool
+	}{
+		{"", true, 0, true},
+		{"   ", true, 0, true},
+		{"0", false, 0, true},
+		{" 30 ", false, 30, true},
+		{"10001", false, settings.AIMaxToolCallsMax, true},
+		{"20000", false, settings.AIMaxToolCallsMax, true},
+		{"999999999999999999999999", false, settings.AIMaxToolCallsMax, true},
+		{"-1", false, 0, false},
+		{"-999999999999999999999999", false, 0, false},
+		{"abc", false, 0, false},
+		{"1.5", false, 0, false},
+	} {
+		got, ok := maxToolCallsCommit(c.in)
+		if ok != c.ok || ok && (got == nil) != c.unset || ok && got != nil && *got != c.want {
+			t.Fatalf("%q commit=(%v, %v), want unset=%v %d (ok %v)", c.in, got, ok, c.unset, c.want, c.ok)
+		}
+	}
+}
+
+func TestMaxToolCallsInputClamp(t *testing.T) {
+	a, tt := newTestApp(t)
+	a.openSettings(prefAI)
+	tt.Frame()
+	m := locales.In("en")
+	title := mustFind(t, tt, m.AiMaxToolCalls())
+	note := mustFind(t, tt, m.AiMaxToolCallsNote())
+	edge := mustFind(t, tt, m.AiACPConfigure())
+	inX, inY := edge.X+edge.W-44, (title.Y+note.Y+note.H)/2
+
+	typeCalls := func(s string) {
+		tt.ClickAt(inX, inY)
+		if !tt.Focused(m.AiMaxToolCalls()) {
+			t.Fatalf("click at (%v,%v) did not focus max tool calls input", inX, inY)
+		}
+		tt.Command("selectAll")
+		if s == "" {
+			tt.Key(0, ui.KeyBackspace)
+			return
+		}
+		for _, r := range s {
+			tt.Type(string(r))
+		}
+	}
+
+	// Typing 20000 digit-by-digit must not commit prefix 2000; Enter clamps to 10000.
+	typeCalls("20000")
+	if a.Settings().AIMaxToolCalls != nil {
+		t.Fatalf("during typing 20000: AIMaxToolCalls=%v want nil", *a.Settings().AIMaxToolCalls)
+	}
+	tt.Key(0, ui.KeyEnter)
+	if got := a.Settings().AIMaxToolCalls; got == nil || *got != settings.AIMaxToolCallsMax || a.aiCalls != "10000" {
+		t.Fatalf("after 20000 + Enter: setting=%v field=%q want %d", got, a.aiCalls, settings.AIMaxToolCallsMax)
+	}
+
+	// Invalid text on Enter restores the saved value.
+	typeCalls("abc")
+	tt.Key(0, ui.KeyEnter)
+	if got := a.Settings().AIMaxToolCalls; got == nil || *got != settings.AIMaxToolCallsMax || a.aiCalls != "10000" {
+		t.Fatalf("after abc + Enter: setting=%v field=%q want 10000", got, a.aiCalls)
+	}
+
+	// Explicit 0 sets unlimited; clearing restores default (nil).
+	typeCalls("0")
+	tt.Key(0, ui.KeyEnter)
+	if got := a.Settings().AIMaxToolCalls; got == nil || *got != 0 || a.aiCalls != "0" {
+		t.Fatalf("after 0 + Enter: setting=%v field=%q want 0", got, a.aiCalls)
+	}
+	typeCalls("")
+	tt.Key(0, ui.KeyEnter)
+	if got := a.Settings().AIMaxToolCalls; got != nil || a.aiCalls != "" {
+		t.Fatalf("after clear + Enter: setting=%v field=%q want nil", got, a.aiCalls)
+	}
+
+	// Typing 50000 and leaving via Back clamps to 10000 instead of 5000.
+	typeCalls("50000")
+	mustClick(t, tt, m.Back())
+	if got := a.Settings().AIMaxToolCalls; got == nil || *got != settings.AIMaxToolCallsMax {
+		t.Fatalf("after 50000 + Back: setting=%v want %d", got, settings.AIMaxToolCallsMax)
 	}
 }
 

@@ -457,9 +457,12 @@ func (a *App) reviewCustom(c *ui.Context, m locales.Messages, g *settingsGroup, 
 		brandImage(c, aibrands.Model(rc.model, *p), 16)
 		in := brandAutocomplete(c.Key("aireviewm"), &rc.model, suggest, *p).Label(m.AiReviewModelName()).Width(240)
 		focused := in.Focused()
+		focusLeft := in.FocusLeft()
 		// Enter, the caret leaving the field, or a suggestion picked.
-		if in.Submitted() || in.Changed() && !focused || (rc.modelFocus && !focused) {
-			if model := strings.TrimSpace(rc.model); model != reviewModel(*s, p) {
+		if in.Submitted() || focusLeft || in.Changed() && !focused || (rc.modelFocus && !focused) {
+			model := strings.TrimSpace(rc.model)
+			rc.model = model
+			if model != reviewModel(*s, p) {
 				s.AIReviewModel = model
 				*changed = true
 			}

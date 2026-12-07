@@ -70,6 +70,9 @@ func (f *hostForm) applyRDP(h *assets.Host) bool {
 
 // rdpFields are an RDP host's domain and desktop settings.
 func (a *App) rdpFields(c *ui.Context, m locales.Messages, tok theme.Tokens, f *hostForm) {
+	if a.systemDesktop() {
+		ui.Field(c, "", func() { ui.Text(c, m.RdpSystemHint()).FontSize(theme.Caption).TextColor(tok.TextMuted) })
+	}
 	ui.Field(c, m.FieldRdpDomain(), func() {
 		ui.Column(c).Gap(4).FillWidth().Children(func() {
 			formTextInput(c.Key("f:rdpdomain"), &f.rdpDomain).Placeholder("CORP").Label(m.FieldRdpDomain()).FillWidth()

@@ -1380,3 +1380,49 @@ func TestAIRequestTimeoutSetting(t *testing.T) {
 		t.Fatalf("timeout %v", got)
 	}
 }
+
+// TestAIRequestTimeoutInputClamp reproduces issue #124: typing an out-of-range
+// timeout such as 3600 or 2000 into AI settings and pressing Enter (or closing
+// settings) must clamp to AIRequestTimeoutMax rather than truncating to 360/200.
+func TestAIRequestTimeoutInputClamp(t *testing.T) {
+	a, tt := newTestApp(t)
+	a.openSettings(prefAI)
+	tt.Frame()
+	m := locales.In("en")
+	// The row title shares the input's accessible label and Find returns the
+	// title first, so derive the input's position from the row and right edge.
+	title := mustFind(t, tt, m.AiRequestTimeout())
+	note := mustFind(t, tt, m.AiRequestTimeoutNote())
+	edge := mustFind(t, tt, m.AiACPConfigure())
+	inX, inY := edge.X+edge.W-100, (title.Y+note.Y+note.H)/2
+
+	typeTimeout := func(s string) {
+		tt.ClickAt(inX, inY)
+		if !tt.Focused(m.AiRequestTimeout()) {
+			t.Fatalf("click at (%v,%v) did not focus timeout input", inX, inY)
+		}
+		tt.Command("selectAll")
+		for _, r := range s {
+			tt.Type(string(r))
+		}
+	}
+
+	typeTimeout("3600")
+	tt.Key(0, ui.KeyEnter)
+	if got := a.Settings().AIRequestTimeout; got != settings.AIRequestTimeoutMax {
+		t.Fatalf("after 3600 + Enter: AIRequestTimeout=%d want %d", got, settings.AIRequestTimeoutMax)
+	}
+
+	// Set an in-range value, then type 2000 and exit Settings via Back.
+	typeTimeout("300")
+	tt.Key(0, ui.KeyEnter)
+	if got := a.Settings().AIRequestTimeout; got != 300 {
+		t.Fatalf("after 300 + Enter: AIRequestTimeout=%d want 300", got)
+	}
+
+	typeTimeout("2000")
+	mustClick(t, tt, m.Back())
+	if got := a.Settings().AIRequestTimeout; got != settings.AIRequestTimeoutMax {
+		t.Fatalf("after 2000 + Back: AIRequestTimeout=%d want %d", got, settings.AIRequestTimeoutMax)
+	}
+}

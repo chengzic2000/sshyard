@@ -574,3 +574,14 @@ func TestNormalizeTerminalType(t *testing.T) {
 		}
 	}
 }
+
+func TestNormalizeRDPClient(t *testing.T) {
+	for in, want := range map[string]string{"": "", RDPClientSystem: RDPClientSystem, "builtin": "", "bogus": ""} {
+		s := Default()
+		s.RDPClient = in
+		s.Normalize()
+		if s.RDPClient != want {
+			t.Errorf("RDPClient %q normalized to %q, want %q", in, s.RDPClient, want)
+		}
+	}
+}

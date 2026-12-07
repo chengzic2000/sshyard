@@ -5,6 +5,7 @@ import (
 	"github.com/Licoy/sshyard/internal/icons"
 	"github.com/Licoy/sshyard/internal/layout"
 	"github.com/Licoy/sshyard/internal/rdp"
+	"github.com/Licoy/sshyard/internal/rdplaunch"
 	"github.com/Licoy/sshyard/internal/session"
 	"github.com/Licoy/sshyard/internal/theme"
 	"github.com/Licoy/sshyard/locales"
@@ -372,6 +373,15 @@ func (a *App) hostEntries(m locales.Messages, h assets.Host) []menuEntry {
 	}
 	groups = append(groups, menuSep, menuEntry{Icon: icons.NewFolder, Label: m.NewGroupEllipsis(), Do: func() { a.openGroupForm("", h.ID) }})
 	connect := []menuEntry{{Icon: icons.Run, Label: m.Connect(), Do: func() { a.Connect(h.ID, openAt{}) }}}
+	sysDesktop := h.IsRDP() && a.systemDesktop()
+	if h.IsRDP() && rdplaunch.Supported {
+		// The other way to open it than Connect's.
+		if sysDesktop {
+			connect = append(connect, menuEntry{Icon: icons.Desktop, Label: m.RdpOpenBuiltIn(), Do: func() { a.OpenDesktop(h.ID, false) }})
+		} else {
+			connect = append(connect, menuEntry{Icon: icons.OpenWith, Label: m.RdpOpenInSystem(), Do: func() { a.OpenDesktop(h.ID, true) }})
+		}
+	}
 	if h.SSH() && h.Tmux != "" {
 		// A way in should the host's tmux session not start.
 		connect = append(connect, menuEntry{Icon: icons.Terminal, Label: m.ConnectWithoutTmux(), Do: func() { a.ConnectWithoutTmux(h.ID) }})
@@ -385,7 +395,7 @@ func (a *App) hostEntries(m locales.Messages, h assets.Host) []menuEntry {
 		connect = append(connect, menuEntry{Icon: icons.Terminal, Label: m.ConnectWithoutStartup(), Do: func() { a.ConnectWithoutStartup(h.ID) }})
 	}
 	return append(connect, []menuEntry{
-		{Icon: icons.SplitRight, Label: m.SplitRight(), Disabled: noTab, Do: beside(func(at openAt) { a.Connect(h.ID, at) })},
+		{Icon: icons.SplitRight, Label: m.SplitRight(), Disabled: noTab || sysDesktop, Do: beside(func(at openAt) { a.Connect(h.ID, at) })},
 		{Icon: icons.Folder, Label: m.OpenFiles(), Disabled: noSSH, Do: func() { a.OpenFiles(h.ID, openAt{}, nil) }},
 		{Icon: icons.Robot, Label: m.OpenAI(), Disabled: h.IsRDP(), Do: func() { a.OpenAIFor(h.ID) }},
 		{Icon: icons.OpenFile, Label: openFilesLabel(m, a.filesEdge()), Disabled: noTab || noSSH, Do: beside(func(at openAt) {
@@ -420,6 +430,10 @@ func (a *App) hostState(id string) (session.State, bool) {
 			return 1
 		}
 		return 0
+	}
+	if a.sysDesktops[id] > 0 {
+		// Open in the Windows client, as far as the app can tell.
+		return session.Connected, true
 	}
 	best, ok := session.State(0), false
 	for _, cn := range a.conns {

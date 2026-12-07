@@ -753,7 +753,7 @@ func (a *App) hostPanel(c *ui.Context, m locales.Messages, tok theme.Tokens) {
 	for _, j := range path {
 		jumps = append(jumps, a.pv(j.Label()))
 	}
-	panes := 0
+	panes := a.sysDesktops[h.ID]
 	for _, o := range a.conns {
 		if o.fw == nil && o.host.ID == h.ID {
 			panes++
