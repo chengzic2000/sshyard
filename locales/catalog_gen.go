@@ -22439,11 +22439,11 @@ func (msgs Messages) TerminalCompletion() string {
 	return Catalog.Format(msgs.locale, "terminalCompletion", nil)
 }
 
-// TerminalCompletionNote says "Suggestions show a recent matching command from your shell history after the cursor. Suggestions and paths also shows a…"
+// TerminalCompletionNote says "Suggestions show a recent matching command from your shell history after the cursor. Suggestions and paths also shows…"
 // in the language the app shows.
 func TerminalCompletionNote() string { return In(i18n.Locale()).TerminalCompletionNote() }
 
-// TerminalCompletionNote says "Suggestions show a recent matching command from your shell history after the cursor. Suggestions and paths also shows a…"
+// TerminalCompletionNote says "Suggestions show a recent matching command from your shell history after the cursor. Suggestions and paths also shows…"
 // in the language of msgs.
 func (msgs Messages) TerminalCompletionNote() string {
 	return Catalog.Format(msgs.locale, "terminalCompletionNote", nil)
