@@ -534,7 +534,7 @@ func readKeyFile(path string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if st.Size() > maxKeyFile {
+	if !st.Mode().IsRegular() || st.Size() > maxKeyFile {
 		return nil, keys.ErrNotAKey
 	}
 	return os.ReadFile(path)

@@ -541,32 +541,44 @@
   },
   "tour": {
     "title": "看看实际效果",
-    "lead": "以下为 SSHYard 深色模式截图。",
+    "lead": "以下为 SSHYard 深色与浅色模式截图。",
     "tabs": "截图",
     "items": [
       {
-        "key": "terminal",
-        "label": "终端与 AI",
-        "caption": "AI 助手检查主机的内存占用并用表格汇报，终端就在一旁。",
-        "alt": "SSHYard 窗口：左侧是终端，右侧 AI 助手正在汇报内存使用情况"
-      },
-      {
-        "key": "sftp",
-        "label": "SFTP",
-        "caption": "在终端旁浏览和编辑远程文件，传输在后台进行。",
-        "alt": "SSHYard 的 SFTP 文件管理器与终端并排显示"
-      },
-      {
         "key": "monitor",
         "label": "系统监控",
-        "caption": "实时查看已连接主机的 CPU、内存、磁盘和网络数据。",
-        "alt": "SSHYard 系统监控，显示 CPU、内存、磁盘和网络图表"
+        "caption": "在终端旁的窗格里实时查看主机的 CPU、内存、网络和磁盘，状态栏也有摘要。",
+        "alt": "SSHYard：左侧是终端，右侧是系统监控窗格"
       },
       {
-        "key": "settings",
-        "label": "AI 设置",
-        "caption": "选择 AI 服务和模型、审核模型，以及助手可以自主执行到什么程度。",
-        "alt": "SSHYard AI 助手设置，列出服务商与模型"
+        "key": "general",
+        "label": "设置",
+        "caption": "在英文、简体中文、繁体中文、韩文和日文之间切换，并设定窗口、托盘和更新的行为。",
+        "alt": "SSHYard 浅色模式下的通用设置，语言菜单已展开"
+      },
+      {
+        "key": "acp",
+        "label": "ACP 智能体",
+        "caption": "自动发现本机的 Claude Code、Codex 等 ACP 智能体，与内置助手一样使用。",
+        "alt": "SSHYard AI 助手设置中的“配置 ACP 智能体”对话框，列出 Claude Code、Codex 和 Grok"
+      },
+      {
+        "key": "mcp",
+        "label": "MCP / Skill",
+        "caption": "让本机的 AI 智能体通过开放 API、MCP 或 Skill 使用你的主机，凭令牌访问，还可限定允许的主机。",
+        "alt": "SSHYard 的 MCP / Skill 设置，包含开放 API、允许的主机、MCP 端点和 Skill"
+      },
+      {
+        "key": "panes",
+        "label": "分屏",
+        "caption": "在一个标签页里分出多个终端、SFTP 文件和本地终端，拖动窗格即可调整布局。",
+        "alt": "SSHYard 标签页分为两个 SSH 终端、SFTP 文件列表和本地终端"
+      },
+      {
+        "key": "terminal",
+        "label": "终端与 AI",
+        "caption": "终端里运行着 top，AI 助手在一旁检查主机负载和内存并用表格汇报。",
+        "alt": "SSHYard：左侧是终端（其中一个运行 top），右侧 AI 助手正在汇报主机资源使用情况"
       }
     ],
     "zoom": "放大截图",

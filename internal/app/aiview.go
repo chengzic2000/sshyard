@@ -986,6 +986,12 @@ func aiErrLine(m locales.Messages, s string) string {
 		}
 		return m.AiHTTPFailed(status)
 	}
+	if code, ok := strings.CutPrefix(s, "protocol:"); ok {
+		if detail := protocolReasonText(m, code); detail != "" {
+			return m.AiFailureProtocolDetail(detail)
+		}
+		return m.AiFailureProtocol()
+	}
 	switch s {
 	case "key":
 		return m.AiNoKey()
@@ -1029,6 +1035,45 @@ func aiErrLine(m locales.Messages, s string) string {
 		return m.AiFailureRequest()
 	default:
 		return m.AiRequestFailed(toolOutput(m, s))
+	}
+}
+
+func protocolReasonText(m locales.Messages, code string) string {
+	switch code {
+	case llm.ProtoMissingDelta:
+		return m.AiProtoMissingDelta()
+	case llm.ProtoMissingMessage:
+		return m.AiProtoMissingMessage()
+	case llm.ProtoDataAfterCompletion:
+		return m.AiProtoDataAfterCompletion()
+	case llm.ProtoToolsWithStop:
+		return m.AiProtoToolsWithStop()
+	case llm.ProtoNoCompletedTools:
+		return m.AiProtoNoCompletedTools()
+	case llm.ProtoNegativeToolIndex:
+		return m.AiProtoNegativeToolIndex()
+	case llm.ProtoConflictingToolID:
+		return m.AiProtoConflictingToolID()
+	case llm.ProtoConflictingToolName:
+		return m.AiProtoConflictingToolName()
+	case llm.ProtoToolCallMissingID:
+		return m.AiProtoToolCallMissingID()
+	case llm.ProtoToolCallMissingName:
+		return m.AiProtoToolCallMissingName()
+	case llm.ProtoToolCallDuplicateID:
+		return m.AiProtoToolCallDuplicateID()
+	case llm.ProtoToolCallEmptyArgs:
+		return m.AiProtoToolCallEmptyArgs()
+	case llm.ProtoToolCallInvalidArgs:
+		return m.AiProtoToolCallInvalidArgs()
+	case llm.ProtoBadContentBlock:
+		return m.AiProtoBadContentBlock()
+	case llm.ProtoDeltaWithoutBlock:
+		return m.AiProtoDeltaWithoutBlock()
+	case llm.ProtoCompletionWithoutResp:
+		return m.AiProtoCompletionWithoutResp()
+	default:
+		return ""
 	}
 }
 

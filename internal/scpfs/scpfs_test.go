@@ -14,6 +14,7 @@ import (
 	"github.com/Licoy/sshyard/internal/session"
 	"github.com/Licoy/sshyard/internal/sshtest"
 	"github.com/pkg/sftp"
+	"golang.org/x/crypto/ssh"
 )
 
 func TestParseListing(t *testing.T) {
@@ -220,12 +221,23 @@ func TestLsWithoutStat(t *testing.T) {
 // root.
 func dialShell(t *testing.T, root string) *sftp.Client {
 	t.Helper()
+	conn := dialExec(t, sshtest.ShellExec(root))
+	c, err := NewClient(conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	return c
+}
+
+func dialExec(t *testing.T, run func(ssh.Channel, string) int) *ssh.Client {
+	t.Helper()
 	srv, err := sshtest.Start("127.0.0.1:0", "demo", "secret")
 	if err != nil {
 		t.Fatal(err)
 	}
 	srv.NoSFTP = true
-	srv.Exec = sshtest.ShellExec(root)
+	srv.Exec = run
 	t.Cleanup(srv.Close)
 	kh, _ := session.OpenKnownHosts(filepath.Join(t.TempDir(), "kh"))
 	kh.Add(srv.Addr, srv.HostKey.PublicKey())
@@ -237,10 +249,5 @@ func dialShell(t *testing.T, root string) *sftp.Client {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { conn.Close() })
-	c, err := NewClient(conn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { c.Close() })
-	return c
+	return conn
 }

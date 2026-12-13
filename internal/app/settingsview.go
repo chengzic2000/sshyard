@@ -1,9 +1,11 @@
 package app
 
 import (
+	"os"
 	"runtime"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/Licoy/sshyard/internal/fonts"
 	"github.com/Licoy/sshyard/internal/icons"
@@ -606,7 +608,8 @@ func (a *App) prefTerminal(c *ui.Context, m locales.Messages, tok theme.Tokens, 
 	})
 	a.highlightSection(c, m, tok, s, changed)
 	a.settingsSection(c, tok, icons.Completion, m.CompletionSection(), func(g *settingsGroup) {
-		g.row(m.TerminalCompletion(), m.TerminalCompletionNote(), func() {
+		note := m.TerminalCompletionNote() + "\n" + m.TerminalCompletionShortcut(a.suggestionKeyText(m))
+		g.row(m.TerminalCompletion(), note, func() {
 			codes := []string{settings.CompletionOff, settings.CompletionInline, settings.CompletionAuto}
 			a.completionChoice = max(slices.Index(codes, s.TerminalCompletion), 0)
 			if formSegmented(c.Key("completion"), &a.completionChoice, false, m.CompletionOff(), m.CompletionInline(), m.CompletionAuto()).Label(m.TerminalCompletion()).Changed() {
@@ -645,18 +648,22 @@ func (a *App) prefTerminal(c *ui.Context, m locales.Messages, tok theme.Tokens, 
 		})
 	})
 	a.settingsSection(c, tok, icons.Reconnect, m.ConnectionSection(), func(g *settingsGroup) {
-		g.row(m.KeepAlive(), "", func() {
+		g.row(m.KeepAlive(), m.KeepAliveNote(), func() {
 			if formNumberInput(c.Key("keep"), &a.keepChoice, 0, 600, 5, m.KeepAlive(), false) {
 				s.KeepAliveSeconds = int(a.keepChoice)
 				*changed = true
 			}
 		})
+		a.antiIdleRows(c, m, g, s, changed)
 		g.row(m.AutoReconnect(), "", func() {
 			a.autoRecon = s.AutoReconnect
 			if formSwitch(c.Key("recon"), &a.autoRecon).Label(m.AutoReconnect()).Changed() {
 				s.AutoReconnect = a.autoRecon
 				*changed = true
 			}
+		})
+		g.row(m.ExitClose(), m.ExitCloseNote(), func() {
+			a.exitCloseRow(c, m, s, changed)
 		})
 		if rdplaunch.Supported {
 			g.row(m.RdpClient(), m.RdpClientNote(), func() {
@@ -727,14 +734,105 @@ func (a *App) prefTerminal(c *ui.Context, m locales.Messages, tok theme.Tokens, 
 			}
 		})
 	})
+	a.prefTerminalTransfers(c, m, tok, s, changed)
+}
+
+func (a *App) prefTerminalTransfers(c *ui.Context, m locales.Messages, tok theme.Tokens, s *settings.Settings, changed *bool) {
 	a.settingsSection(c, tok, icons.MoveTo, m.TermXferSection(), func(g *settingsGroup) {
-		g.row(m.TermXferSetting(), m.TermXferSettingNote(), func() {
-			on := s.TerminalTransfers
-			if formSwitch(c.Key("termxfer"), &on).Label(m.TermXferSetting()).Changed() {
-				s.TerminalTransfers, *changed = on, true
+		g.row(m.TermXferZmodem(), m.TermXferZmodemNote(), func() {
+			on := s.ZmodemEnabled()
+			if formSwitch(c.Key("termxfer:zmodem"), &on).Label(m.TermXferZmodem()).Changed() {
+				s.SetZmodemEnabled(on)
+				*changed = true
 			}
 		})
+		if s.ZmodemEnabled() {
+			g.row(m.TermXferRzArgs(), m.TermXferRzArgsNote(), func() {
+				a.transferArgsField(c, m, tok, "termxfer:rzargs", "rz", settings.DefaultRzArgs,
+					&a.rzArgs, &a.rzArgsFocus, &s.TerminalTransfer.RzArgs,
+					m.TermXferRzArgs(), m.TermXferRzArgsPlaceholder(), m.TermXferRzArgsReset(), changed)
+			})
+		}
+		g.row(m.TermXferTrzsz(), m.TermXferTrzszNote(), func() {
+			on := s.TrzszEnabled()
+			if formSwitch(c.Key("termxfer:trzsz"), &on).Label(m.TermXferTrzsz()).Changed() {
+				s.SetTrzszEnabled(on)
+				*changed = true
+			}
+		})
+		if s.TrzszEnabled() {
+			g.row(m.TermXferTrzArgs(), m.TermXferTrzArgsNote(), func() {
+				a.transferArgsField(c, m, tok, "termxfer:trzargs", "trz", "",
+					&a.trzArgs, &a.trzArgsFocus, &s.TerminalTransfer.TrzArgs,
+					m.TermXferTrzArgs(), m.TermXferTrzArgsPlaceholder(), m.TermXferTrzArgsReset(), changed)
+			})
+		}
+		if s.AnyTerminalTransferEnabled() {
+			g.row(m.TermXferDropProtocol(), m.TermXferDropProtocolNote(), func() {
+				codes := []string{settings.TermDropAsk}
+				labels := []string{m.TermXferDropAsk()}
+				if s.ZmodemEnabled() {
+					codes = append(codes, settings.TermDropZmodem)
+					labels = append(labels, m.TermXferDropProtoRz())
+				}
+				if s.TrzszEnabled() {
+					codes = append(codes, settings.TermDropTrzsz)
+					labels = append(labels, m.TermXferDropProtoTrz())
+				}
+				a.termDropChoice = max(slices.Index(codes, s.EffectiveDropProtocol()), 0)
+				if formSegmented(c.Key("termxfer:drop"), &a.termDropChoice, false, labels...).Label(m.TermXferDropProtocol()).Changed() {
+					if a.termDropChoice >= 0 && a.termDropChoice < len(codes) {
+						s.TerminalTransfer.DropProtocol, *changed = codes[a.termDropChoice], true
+					}
+				}
+			})
+			g.row(m.TermXferDownloadFolder(), m.TermXferDownloadFolderNote(), func() {
+				ask := 0
+				if s.TerminalTransfer.DownloadAsk == settings.TermDownloadDefault {
+					ask = 1
+				}
+				if formSegmented(c.Key("termxfer:dlask"), &ask, false, m.TermXferDropAsk(), m.TermXferDownloadUseDefault()).Label(m.TermXferDownloadFolder()).Changed() {
+					s.TerminalTransfer.DownloadAsk, *changed = settings.TermDownloadAsk, true
+					if ask == 1 {
+						s.TerminalTransfer.DownloadAsk = settings.TermDownloadDefault
+					}
+				}
+				dir := a.termXferDownloadsDir()
+				ui.Text(c, dir).FontSize(theme.Footnote).TextColor(tok.TextMuted).SingleLine().MaxWidth(140).Tooltip(dir)
+				if (IconButton{Icon: icons.Edit, Label: m.TermXferChangeDownloadFolder(), Disabled: a.p.PickFolder == nil, Size: Small}).Clicked(c, "termxfer-dir:choose") {
+					a.chooseTermXferDownloadDir(m, dir)
+				}
+				if (IconButton{Icon: icons.Reset, Label: m.TermXferResetDownloadFolder(), Disabled: s.TerminalTransfer.DownloadDir == "", Size: Small}).Clicked(c, "termxfer-dir:reset") {
+					s.TerminalTransfer.DownloadDir, *changed = "", true
+				}
+			})
+		}
 	})
+}
+
+func (a *App) transferArgsField(c *ui.Context, m locales.Messages, tok theme.Tokens, key, cmd, def string, buf *string, wasFocused *bool, target *string, label, placeholder, resetLabel string, changed *bool) {
+	ui.Text(c, cmd).FontSize(theme.Footnote).TextColor(tok.TextMuted).SingleLine()
+	in := formTextInput(c.Key(key), buf).Label(label).Placeholder(placeholder).Width(120)
+	focused := in.Focused()
+	focusLeft := in.FocusLeft()
+	switch {
+	case in.Submitted() || focusLeft || (*wasFocused && !focused):
+		if clean, ok := settings.ParseTransferArgs(cmd, *buf); !ok {
+			*buf = *target
+			a.toast(func(m locales.Messages) ui.Toast { return ui.Toast{Title: m.TermXferArgsInvalid(), Type: "error"} })
+		} else {
+			*buf = clean
+			if clean != *target {
+				*target, *changed = clean, true
+			}
+		}
+	case focused && *buf != *target && in.Shortcut(0, ui.KeyEscape):
+		*buf = *target
+	}
+	*wasFocused = focused
+	if (IconButton{Icon: icons.Reset, Label: resetLabel, Disabled: *target == def && *buf == def, Size: Small}).Clicked(c, key+":reset") {
+		*buf, *target, *changed = def, def, true
+	}
 }
 
 func (a *App) prefMonitoring(c *ui.Context, m locales.Messages, tok theme.Tokens, s *settings.Settings, changed *bool) {
@@ -849,6 +947,26 @@ func (a *App) chooseDownloadDir(m locales.Messages, start string) {
 	}()
 }
 
+func (a *App) chooseTermXferDownloadDir(m locales.Messages, start string) {
+	title := m.TermXferChangeDownloadFolder()
+	go func() {
+		dir, err := a.p.PickFolder(title, start)
+		a.post(func() {
+			if err != nil {
+				a.toastError(m.ErrGeneric(err.Error()))
+				return
+			}
+			if dir != "" {
+				s := a.settings
+				s.TerminalTransfer.DownloadDir = dir
+				if err := a.ApplySettings(s); err != nil {
+					a.toastError(m.ErrGeneric(err.Error()))
+				}
+			}
+		})
+	}()
+}
+
 // keyCaps are the caps of a shortcut: the modifiers as macOS draws them
 // there, by name elsewhere, then the key.
 func keyCaps(goos string, mods ui.Modifiers, key ui.Key) []string {
@@ -892,8 +1010,48 @@ func keyCaps(goos string, mods ui.Modifiers, key ui.Key) []string {
 		out = append(out, "Backspace")
 	case key == ui.KeyInsert:
 		out = append(out, "Insert")
+	case key == ui.KeyRight:
+		out = append(out, "→")
+	case key == ui.KeyEnd:
+		out = append(out, "End")
+	case key == ui.KeyTab:
+		out = append(out, "Tab")
 	}
 	return out
+}
+
+// shortcutKeys lists the keys to show in settings. Super+Right is the
+// usual End key on Mac keyboards without a dedicated one.
+func (a *App) shortcutKeys(id string) ([]keymap.Combo, bool) {
+	k, custom := shortcutFor(runtime.GOOS, a.settings.Shortcuts, id)
+	if id == actTermSuggest && !custom {
+		if runtime.GOOS == "darwin" {
+			return suggestionDefaults[:], false
+		}
+		return suggestionDefaults[:2], false
+	}
+	return []keymap.Combo{k}, custom
+}
+
+func (a *App) suggestionKeyText(m locales.Messages) string {
+	keys, _ := a.shortcutKeys(actTermSuggest)
+	var names []string
+	for _, k := range keys {
+		names = append(names, shortcutText(runtime.GOOS, k.Mods, k.Key))
+	}
+	return strings.Join(names, " "+m.ShortcutOr()+" ")
+}
+
+func shortcutCaps(c *ui.Context, m locales.Messages, keys []keymap.Combo) {
+	tok := currentTokens(c)
+	for i, k := range keys {
+		if i > 0 {
+			ui.Text(c, m.ShortcutOr()).FontSize(theme.Footnote).TextColor(tok.TextMuted).SingleLine()
+		}
+		for _, cap := range keyCaps(runtime.GOOS, k.Mods, k.Key) {
+			keyCap(c, tok, cap)
+		}
+	}
 }
 
 // shortcutsPage lists the actions with their shortcuts: each records a
@@ -902,30 +1060,30 @@ func (a *App) shortcutsPage(c *ui.Context, m locales.Messages, tok theme.Tokens)
 	custom := false
 	a.settingsSection(c, tok, nil, "", func(g *settingsGroup) {
 		for _, ac := range actions {
-			k := a.keyOf(ac.id)
+			keys, changed := a.shortcutKeys(ac.id)
 			label := ac.label(m)
 			recording := a.recording == ac.id
 			note := ""
 			switch {
 			case recording:
 				note = m.ShortcutRecordHint()
-			case ac.id == actTermCopy && k == (keymap.Combo{Mods: ui.Ctrl, Key: ui.KeyC}):
+			case ac.id == actTermSuggest:
+				note = m.ShortcutSuggestionNote()
+			case ac.id == actTermCopy && keys[0] == (keymap.Combo{Mods: ui.Ctrl, Key: ui.KeyC}):
 				note = m.ShortcutTerminalCopyCtrlCNote()
 			}
-			custom = custom || k != ac.def
+			custom = custom || changed
 			g.row(label, note, func() {
 				if recording {
 					a.shortcutRecorder(c, m, tok, label)
 					return
 				}
-				for _, cap := range keyCaps(runtime.GOOS, k.Mods, k.Key) {
-					keyCap(c, tok, cap)
-				}
+				shortcutCaps(c, m, keys)
 				if (IconButton{Icon: icons.Record, Label: m.ShortcutRecord(label), Size: Small}).Clicked(c, "sc:rec:"+ac.id) {
 					a.recording, a.recordErr = ac.id, ""
 				}
-				if k != ac.def && (IconButton{Icon: icons.Reset, Label: m.ShortcutReset(label), Size: Small}).Clicked(c, "sc:reset:"+ac.id) {
-					if err := a.setShortcut(ac.id, ac.def); err != nil {
+				if changed && (IconButton{Icon: icons.Reset, Label: m.ShortcutReset(label), Size: Small}).Clicked(c, "sc:reset:"+ac.id) {
+					if err := a.setShortcut(m, ac.id, keymap.Combo{}); err != nil {
 						a.toastError(m.ErrGeneric(err.Error()))
 					}
 				}
@@ -1021,11 +1179,7 @@ func (a *App) recordKey(m locales.Messages, ev ui.InputEvent) {
 		}
 		k = keymap.Combo{Mods: ev.Mods, Key: key}
 	}
-	if p := a.shortcutProblem(m, a.recording, k); p != "" {
-		a.recordErr = p
-		return
-	}
-	if err := a.setShortcut(a.recording, k); err != nil {
+	if err := a.setShortcut(m, a.recording, k); err != nil {
 		a.recordErr = m.ErrGeneric(err.Error())
 		return
 	}
@@ -1073,6 +1227,22 @@ func (a *App) aboutPage(c *ui.Context, m locales.Messages, tok theme.Tokens) {
 		g.row(m.AboutDataFolder(), note, func() {
 			if dir != "" && a.p.OpenPath != nil && iconButton(c, "datadir", icons.OpenFile, m.OpenDataFolder()) {
 				if err := a.p.OpenPath(dir); err != nil {
+					c.AddToast(ui.Toast{Title: m.ErrGeneric(err.Error()), Type: "error"})
+				}
+			}
+		})
+		logDir := a.p.LogsDir
+		logNote := logDir
+		if logDir == "" {
+			logNote = m.AboutDataInMemory()
+		}
+		g.row(m.AboutLogsFolder(), logNote, func() {
+			if logDir != "" && a.p.OpenPath != nil && iconButton(c, "logsdir", icons.OpenFile, m.OpenLogsFolder()) {
+				if err := os.MkdirAll(logDir, 0o700); err != nil {
+					c.AddToast(ui.Toast{Title: m.ErrGeneric(err.Error()), Type: "error"})
+					return
+				}
+				if err := a.p.OpenPath(logDir); err != nil {
 					c.AddToast(ui.Toast{Title: m.ErrGeneric(err.Error()), Type: "error"})
 				}
 			}

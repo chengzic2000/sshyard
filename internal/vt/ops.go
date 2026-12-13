@@ -338,17 +338,21 @@ func (t *Terminal) oscDone() {
 		case "A":
 			t.osc133Seen = true
 			t.atPrompt = true
+			t.cmdRunning = false
 			t.promptSeq++
 		case "B":
 			t.osc133Seen = true
 			t.atPrompt = true
+			t.cmdRunning = false
 		case "C":
 			t.osc133Seen = true
 			t.atPrompt = false
+			t.cmdRunning = true
 			t.cmdStartSeq++
 		case "D":
 			t.osc133Seen = true
 			t.atPrompt = false
+			t.cmdRunning = false
 			t.cmdDoneSeq++
 			if hasTail {
 				param, _, _ := strings.Cut(tail, ";")
@@ -460,12 +464,25 @@ func (t *Terminal) csi(final byte) {
 			t.setPrivateModes(true)
 		case 'l':
 			t.setPrivateModes(false)
+		case 'u':
+			t.reply("\x1b[?" + strconv.Itoa(t.kittyKeys()) + "u")
 		}
 		return
 	}
 	if t.private != 0 {
-		if t.private == '>' && final == 'c' {
+		switch {
+		case t.private == '>' && final == 'c':
 			t.reply("\x1b[>0;10;1c")
+		case final == 'u':
+			t.kittyKeysCSI(t.private)
+		case t.private == '>' && final == 'm' && t.param(0, 0) == 4:
+			// CSI > 4 ; n m sets modifyOtherKeys, CSI > 4 m resets it.
+			t.modes.ModifyOtherKeys = 0
+			if len(t.params) > 1 && t.params[1] >= 0 {
+				t.modes.ModifyOtherKeys = min(t.params[1], 2)
+			}
+		case t.private == '>' && final == 'n' && t.param(0, 0) == 4:
+			t.modes.ModifyOtherKeys = 0
 		}
 		return
 	}
@@ -615,6 +632,55 @@ func (t *Terminal) csi(final byte) {
 	case 't':
 		if t.param(0, 0) == 18 {
 			t.reply("\x1b[8;" + strconv.Itoa(t.rows) + ";" + strconv.Itoa(t.cols) + "t")
+		}
+	}
+}
+
+// maxKittyKeys is how many entries a kitty keyboard flags stack keeps;
+// a push beyond it drops the oldest.
+const maxKittyKeys = 16
+
+func (t *Terminal) screen() *screen {
+	if t.altActive {
+		return &t.alt
+	}
+	return &t.primary
+}
+
+// kittyKeys are the kitty keyboard flags in effect on the screen shown.
+func (t *Terminal) kittyKeys() int {
+	if k := t.screen().keys; len(k) > 0 {
+		return k[len(k)-1]
+	}
+	return 0
+}
+
+// kittyKeysCSI applies CSI > flags u (push), CSI < n u (pop n) and
+// CSI = flags ; mode u (set, or 2 add, or 3 remove flags) to the
+// screen's stack, keeping only the supported flags.
+func (t *Terminal) kittyKeysCSI(private byte) {
+	s := t.screen()
+	switch private {
+	case '>':
+		if len(s.keys) == maxKittyKeys {
+			s.keys = append(s.keys[:0], s.keys[1:]...)
+		}
+		s.keys = append(s.keys, t.param(0, 0)&KittyDisambiguate)
+	case '<':
+		s.keys = s.keys[:len(s.keys)-min(t.param(0, 1), len(s.keys))]
+	case '=':
+		flags := t.param(0, 0) & KittyDisambiguate
+		if len(s.keys) == 0 {
+			s.keys = append(s.keys, 0)
+		}
+		top := &s.keys[len(s.keys)-1]
+		switch t.param(1, 1) {
+		case 1:
+			*top = flags
+		case 2:
+			*top |= flags
+		case 3:
+			*top &^= flags
 		}
 	}
 }

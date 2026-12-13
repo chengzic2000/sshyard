@@ -138,7 +138,7 @@ type chatChunk struct {
 			Reasoning string `json:"reasoning_content"`
 			Reason    string `json:"reasoning"`
 			ToolCalls []struct {
-				Index    int    `json:"index"`
+				Index    *int   `json:"index"`
 				ID       string `json:"id"`
 				Function struct {
 					Name      string `json:"name"`
@@ -159,17 +159,26 @@ type callAcc struct {
 }
 
 func (c *Client) readChat(br *bufioReader, emit func(Event)) (Message, error) {
+	return c.readChatWith(br, emit, streamOpts{})
+}
+
+func (c *Client) readChatWith(br *bufioReader, emit func(Event), opts streamOpts) (Message, error) {
 	if br.JSON {
 		b, err := br.all()
 		if err != nil {
 			return Message{}, err
 		}
-		return c.decodeChatJSON(b, emit)
+		return c.decodeChatJSON(b, emit, opts)
 	}
 	var msg Message
 	calls := map[int]*callAcc{}
 	var order []int
+	chunks := 0
+	sawDelta := false
+	lastIdx := -1
+	nextAutoIdx := 0
 	err := consumeSSE(br.Reader, func(data string) error {
+		chunks++
 		var ch chatChunk
 		if err := json.Unmarshal([]byte(data), &ch); err != nil {
 			return fmt.Errorf("llm: stream: %w", err)
@@ -181,12 +190,25 @@ func (c *Client) readChat(br *bufioReader, emit func(Event)) (Message, error) {
 			return nil
 		}
 		d := ch.Choices[0]
-		if d.Delta == nil {
-			return fmt.Errorf("%w: choice has no delta", ErrProtocol)
-		}
+		hasDeltaContent := d.Delta != nil && (d.Delta.Content != "" || d.Delta.Reasoning != "" || d.Delta.Reason != "" || len(d.Delta.ToolCalls) > 0)
 		if msg.Finish != "" {
-			return fmt.Errorf("%w: data after completion", ErrProtocol)
+			// Allow trailing metadata/usage chunks after finish_reason when
+			// they add no new content, tool deltas, or conflicting finish.
+			if !hasDeltaContent && (d.FinishReason == "" || d.FinishReason == msg.Finish) {
+				return nil
+			}
+			return protocolErr(ProtoDataAfterCompletion, "data after completion", msgDiag(chunks, msg, topJSONKeys(data)))
 		}
+		if d.Delta == nil {
+			// Some gateways omit delta (or send null) on the final chunk that
+			// only carries finish_reason after earlier delta chunks.
+			if sawDelta && d.FinishReason != "" {
+				msg.Finish = d.FinishReason
+				return nil
+			}
+			return protocolErr(ProtoMissingDelta, "choice has no delta", msgDiag(chunks, msg, topJSONKeys(data)))
+		}
+		sawDelta = true
 		if d.FinishReason != "" {
 			msg.Finish = d.FinishReason
 		}
@@ -201,24 +223,40 @@ func (c *Client) readChat(br *bufioReader, emit func(Event)) (Message, error) {
 			}
 		}
 		for _, tc := range d.Delta.ToolCalls {
-			if tc.Index < 0 {
-				return fmt.Errorf("%w: negative tool index", ErrProtocol)
+			var idx int
+			if tc.Index != nil {
+				idx = *tc.Index
+				if idx < 0 {
+					return protocolErr(ProtoNegativeToolIndex, "negative tool index", msgDiag(chunks, msg, topJSONKeys(data)))
+				}
+				if idx >= nextAutoIdx {
+					nextAutoIdx = idx + 1
+				}
+			} else if lastIdx < 0 {
+				idx = nextAutoIdx
+				nextAutoIdx++
+			} else if cur := calls[lastIdx]; tc.ID != "" && cur != nil && cur.id != "" && cur.id != tc.ID {
+				idx = nextAutoIdx
+				nextAutoIdx++
+			} else {
+				idx = lastIdx
 			}
-			acc := calls[tc.Index]
+			lastIdx = idx
+			acc := calls[idx]
 			if acc == nil {
 				acc = &callAcc{}
-				calls[tc.Index] = acc
-				order = append(order, tc.Index)
+				calls[idx] = acc
+				order = append(order, idx)
 			}
 			if tc.ID != "" {
 				if acc.id != "" && acc.id != tc.ID {
-					return fmt.Errorf("%w: conflicting tool id", ErrProtocol)
+					return protocolErr(ProtoConflictingToolID, "conflicting tool id", msgDiag(chunks, msg, topJSONKeys(data)))
 				}
 				acc.id = tc.ID
 			}
 			if tc.Function.Name != "" {
 				if acc.name != "" && acc.name != tc.Function.Name {
-					return fmt.Errorf("%w: conflicting tool name", ErrProtocol)
+					return protocolErr(ProtoConflictingToolName, "conflicting tool name", msgDiag(chunks, msg, topJSONKeys(data)))
 				}
 				acc.name = tc.Function.Name
 			}
@@ -233,13 +271,32 @@ func (c *Client) readChat(br *bufioReader, emit func(Event)) (Message, error) {
 		acc := calls[i]
 		msg.ToolCalls = append(msg.ToolCalls, ToolCall{ID: acc.id, Name: acc.name, Arguments: acc.args.String()})
 	}
-	if err := validateMessage(msg); err != nil {
+	normalizeNoReqToolArgs(&msg, opts)
+	if err := validateMessage(c, &msg, msgDiag(chunks, msg, nil), opts); err != nil {
 		return Message{}, err
 	}
 	return msg, nil
 }
 
-func (c *Client) decodeChatJSON(b []byte, emit func(Event)) (Message, error) {
+// normalizeNoReqToolArgs turns empty arguments into "{}" only for declared
+// tools without required parameters on a complete turn, so models invoking
+// parameterless tools (like pane_output) with "" succeed without relaxing
+// validation for tools that require arguments.
+func normalizeNoReqToolArgs(msg *Message, opts streamOpts) {
+	if len(opts.noReqTools) == 0 || len(msg.ToolCalls) == 0 {
+		return
+	}
+	if msg.Finish != "tool_calls" && !(msg.Finish == "stop" && opts.hasTools) {
+		return
+	}
+	for i := range msg.ToolCalls {
+		if strings.TrimSpace(msg.ToolCalls[i].Arguments) == "" && opts.noReqTools[strings.TrimSpace(msg.ToolCalls[i].Name)] {
+			msg.ToolCalls[i].Arguments = "{}"
+		}
+	}
+}
+
+func (c *Client) decodeChatJSON(b []byte, emit func(Event), opts streamOpts) (Message, error) {
 	var parsed struct {
 		Choices []struct {
 			Message *struct {
@@ -269,13 +326,14 @@ func (c *Client) decodeChatJSON(b []byte, emit func(Event)) (Message, error) {
 	}
 	ch := parsed.Choices[0]
 	if ch.Message == nil {
-		return Message{}, fmt.Errorf("%w: choice has no message", ErrProtocol)
+		return Message{}, protocolErr(ProtoMissingMessage, "choice has no message", ProtocolDiag{JSONBody: true, Finish: ch.FinishReason, TopKeys: topJSONKeys(string(b))})
 	}
 	msg := Message{Content: ch.Message.Content, Finish: ch.FinishReason}
 	for _, tc := range ch.Message.ToolCalls {
 		msg.ToolCalls = append(msg.ToolCalls, ToolCall{ID: tc.ID, Name: tc.Function.Name, Arguments: tc.Function.Arguments})
 	}
-	if err := validateMessage(msg); err != nil {
+	normalizeNoReqToolArgs(&msg, opts)
+	if err := validateMessage(c, &msg, ProtocolDiag{JSONBody: true}, opts); err != nil {
 		return Message{}, err
 	}
 	if emit != nil && msg.Content != "" {

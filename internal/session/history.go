@@ -44,8 +44,12 @@ func historyMark() string {
 	return "@SSHYARD-HIST-" + hex.EncodeToString(b[:])
 }
 
-// ReadHistory reads the shell history of client's user on the server.
+// ReadHistory reads the shell history of client's user on the server. A
+// Windows OpenSSH server has none it can read: sh is not run there.
 func ReadHistory(ctx context.Context, client *ssh.Client) (shellhist.History, error) {
+	if WindowsServer(client) {
+		return shellhist.History{}, nil
+	}
 	mark := historyMark()
 	var out, errb bytes.Buffer
 	err := execStarted(ctx, client, "sh -s -- "+mark, execStreams{

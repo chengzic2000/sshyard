@@ -74,6 +74,12 @@ func (a *App) nameTools(m locales.Messages) {
 // ShowTool opens the tool pane of kind k in the active tab, or brings it
 // there, leaving it open when it already is.
 func (a *App) ShowTool(k layout.Kind) {
+	if k == layout.Files {
+		if a.tabPane(a.ws.ActiveTab(), k) == nil {
+			a.ToggleFiles()
+		}
+		return
+	}
 	if !a.toolHere(k) {
 		a.ToggleTool(k)
 	}

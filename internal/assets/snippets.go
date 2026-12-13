@@ -69,18 +69,13 @@ func (s *Store) snippetIndex(id string) int {
 	return slices.IndexFunc(s.snippets, func(n Snippet) bool { return n.ID == id })
 }
 
-// Snippets returns a copy sorted by group, then name, ignoring case.
+// Snippets returns a copy in display order: the default group first, then
+// the named groups, each group's entries together. Until moved, groups and
+// entries go by name, ignoring case.
 func (s *Store) Snippets() []Snippet {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	out := slices.Clone(s.snippets)
-	slices.SortStableFunc(out, func(a, b Snippet) int {
-		if c := strings.Compare(strings.ToLower(a.Group), strings.ToLower(b.Group)); c != 0 {
-			return c
-		}
-		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
-	})
-	return out
+	return s.sortedSnippets()
 }
 
 // Snippet returns metadata for id.
@@ -124,6 +119,10 @@ func (s *Store) saveSnippet(n Snippet, add bool) (Snippet, error) {
 		if i < 0 {
 			s.snippets = append(s.snippets, n)
 		} else {
+			if s.snippets[i].Group != n.Group {
+				// Unranked, it goes after the others of its new group.
+				s.snippetOrder = slices.DeleteFunc(slices.Clone(s.snippetOrder), func(x string) bool { return x == n.ID })
+			}
 			s.snippets[i] = n
 		}
 	}); err != nil {

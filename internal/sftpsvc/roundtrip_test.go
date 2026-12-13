@@ -373,6 +373,56 @@ func TestOperationChannelReused(t *testing.T) {
 	waitIdle(t, c, 1)
 }
 
+func TestWriteReusesIdleOperationChannel(t *testing.T) {
+	c, cs, _ := poolServer(t, map[string][]byte{"/a": []byte("old")})
+	_, ver, err := c.ReadFileContext(t.Context(), "/a", DefaultReadLimit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, c, 1)
+	opened := cs.count()
+	for _, text := range []string{"new", "newer", "last"} {
+		ver, err = c.WriteFileNoLinksContext(t.Context(), "/a", []byte(text), ver)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	data, _, err := c.ReadFileContext(t.Context(), "/a", DefaultReadLimit)
+	if err != nil || string(data) != "last" {
+		t.Fatalf("written content: %q, %v", data, err)
+	}
+	if n := cs.count() - opened; n != 0 {
+		t.Fatalf("read/write sequence opened %d extra channels", n)
+	}
+}
+
+func TestWriteDoesNotRetryDeadIdleChannel(t *testing.T) {
+	c, cs, _ := poolServer(t, map[string][]byte{"/a": []byte("old")})
+	_, ver, err := c.ReadFileContext(t.Context(), "/a", DefaultReadLimit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, c, 1)
+	opened := cs.count()
+	cs.last().kill.Store(true)
+	if _, err := c.WriteFileNoLinksContext(t.Context(), "/a", []byte("new"), ver); !channelLost(err) {
+		t.Fatalf("write on a dead channel: %v", err)
+	}
+	if n := cs.count() - opened; n != 0 {
+		t.Fatalf("write opened %d new channels instead of returning the failure", n)
+	}
+	waitIdle(t, c, 0)
+	f, err := c.c.Open("/a")
+	if err != nil {
+		t.Fatalf("shared session: %v", err)
+	}
+	defer f.Close()
+	data, err := io.ReadAll(f)
+	if err != nil || string(data) != "old" {
+		t.Fatalf("failed write changed the file: %q, %v", data, err)
+	}
+}
+
 func TestOperationChannelNotReusedAfterCancel(t *testing.T) {
 	fake := &sshtest.FakeFS{Files: map[string][]byte{"/a": []byte("hello")}}
 	c := connectFake(t, fake)

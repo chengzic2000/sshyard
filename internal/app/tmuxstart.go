@@ -17,8 +17,8 @@ import (
 )
 
 // What an SSH terminal's shell is given each time it starts
-// (session.Options.Start): the command the terminal was opened for, once
-// (the shell in a container); else its host's startup commands
+// (session.Options.Start): the container's shell, when bound to one;
+// else the command it was opened for, once, or its host's startup commands
 // (Host.Startup), then the tmux session the terminal is in, attached
 // again after a reconnect, else its host's (Host.Tmux), created when
 // there is none. Which session a terminal is in is read again every
@@ -130,6 +130,9 @@ func tmuxStartCmd(info session.TmuxInfo, err error, mark *tmuxMark, host string,
 func (a *App) shellStartCmd(c *conn) func(context.Context, *ssh.Client) string {
 	st := c.start
 	return func(ctx context.Context, client *ssh.Client) string {
+		if c.dockerTarget != nil {
+			return c.dockerTarget.shellCommand()
+		}
 		connects := c.s.Status().Connects
 		st.mu.Lock()
 		once, mark, host, startup := st.once, st.mark, st.host, st.startup

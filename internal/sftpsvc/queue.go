@@ -93,6 +93,9 @@ type Transfer struct {
 	cancel context.CancelCauseFunc
 	// uploadMode is the permissions override at the time this upload was queued.
 	uploadMode *fs.FileMode
+	// allowUnsafeDst records explicit authorization to write into a
+	// world-writable non-sticky remote folder using hardened upload mode.
+	allowUnsafeDst bool
 	// stopping is set while a transfer asked to pause or cancel is still
 	// running: State already says what was last asked (a resume or retry
 	// meanwhile sets it back to Running) and the run settles to that
@@ -161,6 +164,9 @@ type Transfers struct {
 	// onWrite, for tests, is called after each write of a transfer (each
 	// read of an upload's or relay's source).
 	onWrite func(t *Transfer, done int64)
+	// beforePartCheck, for tests, runs after closing the part file and
+	// before lstat/rename.
+	beforePartCheck func(t *Transfer, part string)
 
 	mu         sync.Mutex
 	list       []*Transfer
@@ -253,11 +259,31 @@ func (ts *Transfers) Add(dir Direction, src, dst, name string) int {
 	return ts.add(&Transfer{Name: name, Dir: dir, Src: src, Dst: dst})
 }
 
+// AddAllowUnsafe is Add with explicit authorization to write into a
+// world-writable non-sticky remote folder (such as 0777) under hardened rules.
+func (ts *Transfers) AddAllowUnsafe(dir Direction, src, dst, name string) int {
+	return ts.add(&Transfer{Name: name, Dir: dir, Src: src, Dst: dst, allowUnsafeDst: true})
+}
+
 // AddRelay queues a Relay: copying the file src of the server from
 // returns (waiting for its connection, as Client does) to dst on this
 // queue's server. fromName is what the list says it comes from.
 func (ts *Transfers) AddRelay(from func(ctx context.Context) (*Client, error), fromName, src, dst, name string) int {
 	return ts.add(&Transfer{Name: name, Dir: Relay, Src: src, Dst: dst, From: fromName, from: from})
+}
+
+// AddRelayAllowUnsafe is AddRelay with explicit authorization to write into a
+// world-writable non-sticky remote folder under hardened rules.
+func (ts *Transfers) AddRelayAllowUnsafe(from func(ctx context.Context) (*Client, error), fromName, src, dst, name string) int {
+	return ts.add(&Transfer{Name: name, Dir: Relay, Src: src, Dst: dst, From: fromName, from: from, allowUnsafeDst: true})
+}
+
+func newPartName(dst string, remote bool) string {
+	var token [16]byte
+	if _, err := rand.Read(token[:]); err != nil {
+		panic(err)
+	}
+	return PartName(dst, remote) + "-" + hex.EncodeToString(token[:])
 }
 
 func (ts *Transfers) add(t *Transfer) int {
@@ -267,11 +293,7 @@ func (ts *Transfers) add(t *Transfer) int {
 	if t.Dir == Upload {
 		t.uploadMode = ts.uploadMode
 	}
-	var token [16]byte
-	if _, err := rand.Read(token[:]); err != nil {
-		panic(err)
-	}
-	t.part = PartName(t.Dst, remoteDst(t.Dir)) + "-" + hex.EncodeToString(token[:])
+	t.part = newPartName(t.Dst, remoteDst(t.Dir))
 	ts.list = append(ts.list, t)
 	ts.pump()
 	id := t.ID
@@ -522,13 +544,22 @@ func (ts *Transfers) copy(ctx context.Context, t *Transfer, fresh bool) (err err
 		return err
 	}
 	defer func() { err = done(err) }()
-	remote := remoteFS{c, ctx}
+	var unsafeDst bool
+	remote := remoteFS{c: c, ctx: ctx, allowUnsafe: t.allowUnsafeDst, unsafe: &unsafeDst}
 	var src, dst fileSide
 	switch t.Dir {
 	case Upload:
 		if err := remote.checkParents(path.Dir(t.Dst)); err != nil {
 			return err
 		}
+		u, err := remote.parentUnsafe(path.Dir(t.Dst))
+		if err != nil {
+			return err
+		}
+		if u && !t.allowUnsafeDst {
+			return ErrUnsafeDestination
+		}
+		unsafeDst = u
 		src, dst = localFS{}, remote
 	case Relay:
 		// Plans check the names the source server sent; one queued to an
@@ -539,6 +570,14 @@ func (ts *Transfers) copy(ctx context.Context, t *Transfer, fresh bool) (err err
 		if err := remote.checkParents(path.Dir(t.Dst)); err != nil {
 			return err
 		}
+		u, err := remote.parentUnsafe(path.Dir(t.Dst))
+		if err != nil {
+			return err
+		}
+		if u && !t.allowUnsafeDst {
+			return ErrUnsafeDestination
+		}
+		unsafeDst = u
 		// The source's own channel, which ending ctx closes as it does
 		// the destination's. What it reads is written to the other as it
 		// comes (io.Copy below): the bytes held at once are bounded by the
@@ -548,7 +587,7 @@ func (ts *Transfers) copy(ctx context.Context, t *Transfer, fresh bool) (err err
 			return err
 		}
 		defer func() { err = fromDone(err) }()
-		src, dst = remoteFS{from, ctx}, remote
+		src, dst = remoteFS{c: from, ctx: ctx}, remote
 	default:
 		local, err := destinationRoot(t.Dst)
 		if err != nil {
@@ -576,21 +615,35 @@ func (ts *Transfers) copy(ctx context.Context, t *Transfer, fresh bool) (err err
 		return fmt.Errorf("sftp: %s is a folder", t.Src)
 	}
 	size, mod := fi.Size(), fi.ModTime()
-	part := t.part
+	var part, oldPart string
 	var off int64
 	ts.mu.Lock()
 	same := t.srcSize == size && t.srcMod.Equal(mod)
 	t.srcSize, t.srcMod, t.Total = size, mod, size
+	if unsafeDst && t.partOwned {
+		// In a world-writable non-sticky folder, never reopen a prior part by
+		// path (O_WRONLY without O_EXCL could follow a swapped symlink): discard
+		// the old name and start fresh with a new random O_EXCL part file.
+		oldPart = t.part
+		t.part = newPartName(t.Dst, true)
+		t.partOwned, t.partReady, t.partUneven = false, false, false
+	}
+	part = t.part
 	ts.mu.Unlock()
+	if oldPart != "" {
+		_ = dst.remove(oldPart)
+	}
 	partExists := false
-	if pi, err := dst.lstat(part); err == nil && t.partOwned && same && pi.Mode().IsRegular() && pi.Size() <= size {
-		partExists = true
-		off = pi.Size()
-		ts.mu.Lock()
-		if t.partUneven && off > t.partGood {
-			off = t.partGood
+	if !unsafeDst {
+		if pi, err := dst.lstat(part); err == nil && t.partOwned && same && pi.Mode().IsRegular() && pi.Size() <= size {
+			partExists = true
+			off = pi.Size()
+			ts.mu.Lock()
+			if t.partUneven && off > t.partGood {
+				off = t.partGood
+			}
+			ts.mu.Unlock()
 		}
-		ts.mu.Unlock()
 	}
 	if t.partReady && partExists && off == size && same {
 		// A completed part needs only its failed rename retried. Reopening a
@@ -698,21 +751,45 @@ func (ts *Transfers) copy(ctx context.Context, t *Transfer, fresh bool) (err err
 			}
 		}
 	}
+	var partUID uint32
+	var hasPartUID bool
+	if err == nil && unsafeDst {
+		if f, ok := w.(*sftp.File); ok {
+			if fi, serr := f.Stat(); serr == nil {
+				if st, ok := fi.Sys().(*sftp.FileStat); ok {
+					partUID, hasPartUID = st.UID, true
+				}
+			}
+		}
+	}
 	if cerr := w.Close(); err == nil {
 		err = cerr
 	}
 	if err != nil {
 		return err
 	}
-	if r, ok := dst.(remoteFS); ok {
+	if r, ok := dst.(remoteFS); ok && !unsafeDst {
 		// *sftp.File cannot set times, so the closed part is set by path.
+		// Skip in world-writable non-sticky folders to avoid following a
+		// symlink swapped in after Close.
 		if cerr := r.chtimes(part, mod); cerr != nil {
 			ts.logf("sftp: %s: keeping upload time: %v", t.Name, cerr)
 		}
 	}
+	if ts.beforePartCheck != nil {
+		ts.beforePartCheck(t, part)
+	}
 	pi, err := dst.lstat(part)
 	if err != nil {
 		return err
+	}
+	if !pi.Mode().IsRegular() {
+		return ErrPartChanged
+	}
+	if hasPartUID {
+		if st, ok := pi.Sys().(*sftp.FileStat); ok && st.UID != partUID {
+			return ErrPartChanged
+		}
 	}
 	if pi.Size() != size {
 		dst.remove(part)
@@ -778,7 +855,9 @@ var partWait = time.Minute
 // for the connection for as long as it may come back (Client waits), so
 // that a long outage does not leave the part on the server.
 func (ts *Transfers) removePart(t *Transfer) {
+	ts.mu.Lock()
 	part := t.part
+	ts.mu.Unlock()
 	if t.Dir == Download {
 		local, err := destinationRoot(t.Dst)
 		if err == nil {
@@ -999,8 +1078,10 @@ func (localFS) rename(from, to string) error { return os.Rename(from, to) }
 // remoteFS is a transfer's remote side, on the channel Transfers.channel
 // gave it; its path checks use that channel too, which ctx ending closes.
 type remoteFS struct {
-	c   *Client
-	ctx context.Context
+	c           *Client
+	ctx         context.Context
+	allowUnsafe bool
+	unsafe      *bool
 }
 
 func (r remoteFS) resolve(p string) error {
@@ -1009,6 +1090,17 @@ func (r remoteFS) resolve(p string) error {
 }
 
 func (r remoteFS) checkParents(p string) error { return checkParents(p, r.resolve) }
+
+func (r remoteFS) parentUnsafe(dir string) (bool, error) {
+	parent, err := r.c.c.Stat(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return UnsafeDestinationMode(parent.Mode()), nil
+}
 
 func (r remoteFS) lstat(p string) (fs.FileInfo, error)      { return r.c.c.Lstat(p) }
 func (r remoteFS) stat(p string) (fs.FileInfo, error)       { return r.c.c.Stat(p) }
@@ -1025,8 +1117,16 @@ func (r remoteFS) create(p string, keep bool) (writeSeekCloser, error) {
 	// Only a folder anyone may write to without the sticky bit lets
 	// strangers replace the part file; group-writable folders (umask 002,
 	// shared team folders) and /tmp are fine.
-	if parent.Mode().Perm()&0o002 != 0 && parent.Mode()&fs.ModeSticky == 0 {
-		return nil, ErrUnsafeDestination
+	if UnsafeDestinationMode(parent.Mode()) {
+		if !r.allowUnsafe {
+			return nil, ErrUnsafeDestination
+		}
+		if keep {
+			return nil, ErrPartChanged
+		}
+		if r.unsafe != nil {
+			*r.unsafe = true
+		}
 	}
 	if err := r.resolve(p); err != nil {
 		return nil, err

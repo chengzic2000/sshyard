@@ -424,7 +424,7 @@ func (c *Client) Search(ctx context.Context, root, pattern string, limit int, fo
 		limit = SearchLimit
 	}
 	root = path.Clean(root)
-	if c.conn != nil && c.sudo == nil && path.IsAbs(root) && !windowsPath(root) {
+	if c.conn != nil && c.sudo == nil && c.container == nil && path.IsAbs(root) && !windowsPath(root) {
 		if home, _ := c.Home(); !windowsPath(home) {
 			stat := func(ctx context.Context, p string) (Entry, error) {
 				fi, err := withCtx(ctx, func() (fs.FileInfo, error) { return c.c.Stat(p) })

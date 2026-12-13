@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Licoy/sshyard/internal/scpfs"
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 )
@@ -66,6 +67,8 @@ type Client struct {
 	// scp is set when the server has no SFTP and its shell and scp
 	// stand in (scpfs).
 	scp bool
+	// container keeps every operation on the same Docker filesystem.
+	container *scpfs.Container
 	// protocol is how the Client's channels reach the files.
 	protocol Protocol
 	// sudo is set when each channel runs the SFTP server through sudo.

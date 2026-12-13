@@ -11,13 +11,14 @@ import (
 	"time"
 )
 
-// Security selects the external security protocol used by an RDP connection.
+// Security selects the security protocol used by an RDP connection.
 type Security string
 
 const (
 	SecurityAuto Security = ""
 	SecurityNLA  Security = "nla"
 	SecurityTLS  Security = "tls"
+	SecurityRDP  Security = "rdp"
 )
 
 // Config is a snapshot of the settings used by one connection attempt.
@@ -25,13 +26,17 @@ type Config struct {
 	Addr, Domain, User, ClientName string
 	Dial                           func(context.Context, string, string) (net.Conn, error)
 	Password                       func(context.Context) (string, error)
-	VerifyCert                     func(addr string, chain []*x509.Certificate) error
-	Security                       Security
-	Width, Height, Scale           int
-	Admin, Clipboard               bool
-	KeyboardLayout                 uint32
-	Timeout                        time.Duration
-	Log                            func(string)
+	// VerifyCert checks the server's leaf certificate before authentication.
+	// Under Standard RDP Security with a proprietary server certificate,
+	// chain holds one synthetic entry carrying the RSA PublicKey and canonical
+	// PKIX Raw bytes.
+	VerifyCert           func(addr string, chain []*x509.Certificate) error
+	Security             Security
+	Width, Height, Scale int
+	Admin, Clipboard     bool
+	KeyboardLayout       uint32
+	Timeout              time.Duration
+	Log                  func(string)
 }
 
 // State is the state of a desktop session.
@@ -122,9 +127,9 @@ func (cfg Config) validate() error {
 		return &Error{Kind: KindOther, Err: errors.New("invalid RDP dimensions, scale or timeout")}
 	}
 	switch cfg.Security {
-	case SecurityAuto, SecurityNLA, SecurityTLS:
+	case SecurityAuto, SecurityNLA, SecurityTLS, SecurityRDP:
 	default:
-		return &Error{Kind: KindSecurity, Reason: ReasonProtocol, Err: errors.New("unknown RDP security mode")}
+		return &Error{Kind: KindSecurity, Err: errors.New("unknown RDP security mode")}
 	}
 	return nil
 }

@@ -13,6 +13,7 @@ import (
 
 	"github.com/Licoy/sshyard/internal/ai/llm"
 	"github.com/Licoy/sshyard/internal/aibrands"
+	"github.com/Licoy/sshyard/internal/applog"
 	"github.com/Licoy/sshyard/internal/icons"
 	"github.com/Licoy/sshyard/internal/keychain"
 	"github.com/Licoy/sshyard/internal/settings"
@@ -88,9 +89,20 @@ func (a *App) llmClient(p settings.AIProvider, key string) *llm.Client {
 	for k, v := range p.Headers {
 		hdr[k] = v
 	}
+	endpoint := applog.SafeEndpoint(p.BaseURL)
 	cl := &llm.Client{Format: p.Format, BaseURL: p.BaseURL, APIKey: key, Model: p.Model, Headers: hdr,
 		Temperature: p.Temperature, TopP: p.TopP, LegacyMaxTokens: p.LegacyMaxTokens, HTTP: a.proxyClient(p.Proxy),
-		Timeout: time.Duration(a.settings.AIRequestTimeout) * time.Second}
+		Timeout: time.Duration(a.settings.AIRequestTimeout) * time.Second,
+		OnWarning: func(code string, diag llm.ProtocolDiag) {
+			fields := map[string]any{"code": code, "diag": diag}
+			if p.ID != "" {
+				fields["provider_id"] = p.ID
+			}
+			if endpoint != "" {
+				fields["endpoint"] = endpoint
+			}
+			a.logEvent("warn", "ai.llm", "protocol compatibility fallback", fields)
+		}}
 	if p.MaxTokens != nil {
 		cl.MaxTokens = *p.MaxTokens
 	}
@@ -665,6 +677,9 @@ func (a *App) testProvider() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		err := cl.Test(ctx)
+		if err != nil {
+			a.logAIFailure("probe", &p, p.Model, err)
+		}
 		a.post(func() {
 			if a.prov != f {
 				return
@@ -714,6 +729,9 @@ func (a *App) fetchModels() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		ids, err := cl.ListModels(ctx)
+		if err != nil {
+			a.logAIFailure("list_models", &p, "", err)
+		}
 		a.post(func() {
 			if a.prov != f {
 				return

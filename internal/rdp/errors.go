@@ -44,6 +44,12 @@ const (
 	// ReasonDisplayFailed: the remote session's display (its driver or the
 	// window manager) failed to start, which only the server can fix.
 	ReasonDisplayFailed
+	// ReasonStandardRDPOnly: the server permits only Standard RDP Security.
+	ReasonStandardRDPOnly
+	// ReasonNLARequired: the server requires Network Level Authentication.
+	ReasonNLARequired
+	// ReasonServerNoCert: the server has no TLS certificate configured for RDP.
+	ReasonServerNoCert
 )
 
 // Error describes an RDP connection failure.

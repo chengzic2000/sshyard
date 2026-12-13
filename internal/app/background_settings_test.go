@@ -50,14 +50,14 @@ func TestBackgroundSettingsWorkflow(t *testing.T) {
 	tt.Frame()
 	m := locales.In("en")
 	// Cancelling leaves the current settings untouched.
-	a.p.PickFile = func(string) (string, error) { return "", nil }
+	a.p.PickFile = func(string, ...string) (string, error) { return "", nil }
 	mustClick(t, tt, m.BackgroundChoose())
 	waitFor(t, tt, "cancelled picker", func() bool { return !a.background.busy })
 	if a.settings.Background.Image != "" {
 		t.Fatal("cancel changed background")
 	}
 	path := backgroundSettingsImage(t)
-	a.p.PickFile = func(string) (string, error) { return path, nil }
+	a.p.PickFile = func(string, ...string) (string, error) { return path, nil }
 	mustClick(t, tt, m.BackgroundChoose())
 	waitFor(t, tt, "imported background", func() bool { return a.hasBackground() })
 	tt.Frame()
@@ -67,7 +67,7 @@ func TestBackgroundSettingsWorkflow(t *testing.T) {
 	if err != nil || saved.Background.Fit != "contain" {
 		t.Fatalf("fit not saved: %+v %v", saved.Background, err)
 	}
-	a.p.PickFile = func(string) (string, error) { return "", errors.New("picker rejected") }
+	a.p.PickFile = func(string, ...string) (string, error) { return "", errors.New("picker rejected") }
 	mustClick(t, tt, m.BackgroundReplace())
 	waitFor(t, tt, "picker failure", func() bool { return !a.background.busy })
 	if !a.hasBackground() || a.background.err == nil || a.background.err.Error() != m.BackgroundImportFailed("picker rejected") {

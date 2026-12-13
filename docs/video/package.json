@@ -1,0 +1,16 @@
+{
+  "name": "sshyard-promo-video",
+  "private": true,
+  "type": "module",
+  "description": "SSHYard promo film: three.js scenes, synthesized music and sound effects, rendered to MP4 in English and Chinese.",
+  "scripts": {
+    "audio": "node scripts/audio.mjs",
+    "serve": "node scripts/serve.mjs",
+    "render": "node scripts/render.mjs",
+    "build": "node scripts/build.mjs"
+  },
+  "dependencies": {
+    "three": "0.187.0",
+    "puppeteer-core": "26.0.0"
+  }
+}

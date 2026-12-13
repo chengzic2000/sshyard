@@ -345,6 +345,59 @@ func TestRestoreKeepsLocalDownloadDir(t *testing.T) {
 	}
 }
 
+func TestRestoreKeepsLocalTermXferDownloadDir(t *testing.T) {
+	local, foreign := t.TempDir(), t.TempDir()
+	a, _ := newTestApp(t)
+	s := a.settings
+	s.TerminalTransfer.DownloadDir = local
+	if err := a.ApplySettings(s); err != nil {
+		t.Fatal(err)
+	}
+	incoming := settings.Default()
+	incoming.SetTrzszEnabled(false)
+	incoming.TerminalTransfer.DropProtocol = settings.TermDropZmodem
+	incoming.TerminalTransfer.RzArgs = "-Ebe"
+	incoming.TerminalTransfer.DownloadDir = foreign
+	encoded, err := json.Marshal(backupPayload{Settings: incoming})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := unpackBackup(encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.restoreBackup(en, p); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := settings.Load(filepath.Join(a.p.DataDir, "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.TerminalTransfer.DownloadDir != local {
+		t.Fatalf("terminal download dir %q, want local %q", saved.TerminalTransfer.DownloadDir, local)
+	}
+	if !saved.ZmodemEnabled() || saved.TrzszEnabled() || saved.EffectiveDropProtocol() != settings.TermDropZmodem || saved.TerminalTransfer.RzArgs != "-Ebe" {
+		t.Fatalf("restored terminal transfer settings %+v", saved.TerminalTransfer)
+	}
+
+	// Legacy backup with terminalTransfers=false keeps both protocols disabled.
+	legacyJSON := []byte(`{"settings":{"terminalTransfers":false}}`)
+	p, err = unpackBackup(legacyJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.restoreBackup(en, p); err != nil {
+		t.Fatal(err)
+	}
+	saved, err = settings.Load(filepath.Join(a.p.DataDir, "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.ZmodemEnabled() || saved.TrzszEnabled() || saved.TerminalTransfer.DownloadDir != local {
+		t.Fatalf("legacy restore z=%v t=%v dir=%q", saved.ZmodemEnabled(), saved.TrzszEnabled(), saved.TerminalTransfer.DownloadDir)
+	}
+}
+
 // TestRestoreKeepsLocalACP: a restore never adds or changes a program this
 // computer starts. The ACP agents, a legacy single agent and the default
 // agent of an older backup are ignored; other preferences still restore,

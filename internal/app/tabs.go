@@ -339,7 +339,9 @@ func (a *App) tab(c *ui.Context, m locales.Messages, tok theme.Tokens, fill ui.C
 				tabFill(p, vis, fill)
 			}
 			tabEdge(p, vis, fill, tok.Line, j == 0 && !a.sidebarHidden())
-			tabTintBar(p, vis, vis.Y+2, tint, tinted)
+			tabAccentBar(p, vis, tok.Accent)
+			// The user's color goes on under the accent bar.
+			tabTintBar(p, vis, vis.Y+tabBarHeight+2, tint, tinted)
 		case hovered[j]:
 			// Lit as a capsule round its contents, not joining the content.
 			p.Fill(box, lit, tabRadius)
@@ -368,7 +370,13 @@ func (a *App) tab(c *ui.Context, m locales.Messages, tok theme.Tokens, fill ui.C
 	chip.Children(func() {
 		switch {
 		case cn != nil && isTool(cn.kind):
-			softTile(c, kindIcon(cn.kind, false), tok.Accent, 20)
+			// Accent only on the active tab, so a tool tab is not taken
+			// for it.
+			col := tok.Accent
+			if !on && !hovered[j] {
+				col = tok.TextMuted
+			}
+			softTile(c, kindIcon(cn.kind, false), col, 20)
 		case cn != nil:
 			hostAvatar(c, tok, a.liveHost(cn.host), 20)
 		}
@@ -453,12 +461,32 @@ func (a *App) tabDrops(c *ui.Context, chip ui.Element, t *layout.Tab, tok theme.
 // tabFill fills the rounded-top body of an active tab inside r when the chip
 // hit box extends above its visual top edge (topPad > 0).
 func tabFill(p *ui.Painter, r ui.Rect, fill ui.Color) {
+	body := tabBody(r)
+	p.FillPath(&body, fill)
+}
+
+// tabBody is the outline of a tab's rounded-top body in r.
+func tabBody(r ui.Rect) ui.Path {
 	const R = tabRadius
 	l, rt, top, b := r.X, r.X+r.W, r.Y, r.Y+r.H
 	var body ui.Path
 	body.MoveTo(l, b).LineTo(l, top+R).QuadTo(l, top, l+R, top).
 		LineTo(rt-R, top).QuadTo(rt, top, rt, top+R).LineTo(rt, b).Close()
-	p.FillPath(&body, fill)
+	return body
+}
+
+// tabBarHeight is the thickness of the accent bar across the active
+// tab's top.
+const tabBarHeight = 2
+
+// tabAccentBar draws the accent bar across the top of the active tab in
+// r, its ends following the tab's rounded corners, so the active tab
+// stands out from the rest at a glance.
+func tabAccentBar(p *ui.Painter, r ui.Rect, accent ui.Color) {
+	body := tabBody(r)
+	p.ClipPath(&body, func() {
+		p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: tabBarHeight}, accent, 0)
+	})
 }
 
 // tabTakes reports whether the chip of tab t takes drag s: another tab,

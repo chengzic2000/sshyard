@@ -9,6 +9,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -26,6 +27,7 @@ import (
 	"github.com/Licoy/sshyard/internal/ai/audit"
 	"github.com/Licoy/sshyard/internal/ai/history"
 	"github.com/Licoy/sshyard/internal/ai/policy"
+	"github.com/Licoy/sshyard/internal/applog"
 	"github.com/Licoy/sshyard/internal/assets"
 	"github.com/Licoy/sshyard/internal/awake"
 	"github.com/Licoy/sshyard/internal/backup/folder"
@@ -85,7 +87,12 @@ type Platform struct {
 	// DataDir holds application metadata and encrypted credentials; it is required
 	// unless ResolveStorage supplies the persistent storage paths.
 	DataDir string
-	Version string
+	// LogsDir holds the local runtime diagnostic log when non-empty.
+	LogsDir string
+	// InstallStdLog routes Go's default logger to LogsDir as well as stderr
+	// while the app is open. Tests leave it false.
+	InstallStdLog bool
+	Version       string
 	// Secrets stores only the random master key; failures keep the app locked.
 	Secrets        keychain.Backend
 	SecretLockPath string
@@ -96,10 +103,11 @@ type Platform struct {
 	// SetTheme and SetLocale apply the user's choice to the window.
 	SetTheme  func(theme.Mode)
 	SetLocale func(tag string)
-	// PickFile shows the system's open dialog; it may block.
-	PickFile func(title string) (string, error)
+	// PickFile shows the system's open dialog; it may block. Optional
+	// extensions limit selectable file types; none accepts all files.
+	PickFile func(title string, extensions ...string) (string, error)
 	// PickFiles is PickFile choosing several files.
-	PickFiles func(title string) ([]string, error)
+	PickFiles func(title string, extensions ...string) ([]string, error)
 	// SaveFile shows the system's save dialog, at path to begin with; it
 	// may block. "" with no error is a cancel.
 	SaveFile func(title, path string) (string, error)
@@ -245,12 +253,13 @@ type conn struct {
 	// (see shellStart); tmuxConn is the connect it was last seen at,
 	// tmuxUp when, and tmuxAt when the tmux session the terminal is in
 	// was last read (tmuxReading while it is); see watchTmux
-	start       *shellStart
-	container   bool // a container's shell, whose files are not the host's: none listed
-	tmuxConn    int
-	tmuxUp      time.Time
-	tmuxAt      time.Time
-	tmuxReading bool
+	start        *shellStart
+	container    bool          // a terminal running a container shell
+	dockerTarget *dockerTarget // runtime-only filesystem binding
+	tmuxConn     int
+	tmuxUp       time.Time
+	tmuxAt       time.Time
+	tmuxReading  bool
 	// temp is the ID of the temporary host the pane was opened on, kept
 	// after it is saved as a host, so that what was typed for it goes
 	// when its last pane closes
@@ -478,6 +487,12 @@ type App struct {
 	langChoice   string
 	fontChoice   float64
 	keepChoice   float64
+	// the anti-idle settings as edited: the switch, the interval, the
+	// custom input's text and whether it is the one chosen
+	idleOn         bool
+	idleChoice     float64
+	idleSendText   string
+	idleSendCustom bool
 	// the terminal's row height and cell width, in percent, as edited
 	lineChoice, widthChoice float64
 	// toasts are shown at the next frame, said from outside one
@@ -490,15 +505,17 @@ type App struct {
 	filesEdgeChoice          int // where a files pane opens, by index
 	toolPanesChoice          int // how the rail opens its tools, by index
 	rightClickChoice         int // what a terminal's right click does, by index
+	termDropChoice           int // how dropped files on a remote terminal are sent, by index
 	completionChoice         int // how a terminal completes, by index
 	chromeMat, contentMat    int // the materials chosen, by materials' index
 	osc52KiB                 float64
 	clip                     clipGate
 	clipAsk                  *oscAsk
-	// xfer is the questions of the terminals' transfers, and xferOn
-	// settings.TerminalTransfers, read off the UI thread.
-	xfer   xferState
-	xferOn atomic.Bool
+	// xfer is the questions of the terminals' transfers; xferZmodemOn and
+	// xferTrzszOn mirror settings.ZmodemEnabled/TrzszEnabled off the UI thread.
+	xfer         xferState
+	xferZmodemOn atomic.Bool
+	xferTrzszOn  atomic.Bool
 	// returnDirOn is settings.ReturnToFolder, read off the UI thread.
 	returnDirOn atomic.Bool
 	// preShell is the local shell pre-connect commands run in, read off
@@ -558,6 +575,7 @@ type App struct {
 	// temps are the temporary hosts of quick connect, by ID, kept while a
 	// pane uses them and never saved; nextTemp numbers them
 	temps            map[string]assets.Host
+	quickIdentities  map[string]string // CLI identity paths, guarded by mu
 	nextTemp         int
 	quick            *quickForm
 	quicking         bool
@@ -604,8 +622,13 @@ type App struct {
 	// while it has the keyboard; edForm is the external editors' sheet.
 	upMode      string
 	upModeFocus bool
-	edForm      *editorsForm
-	edFormOpen  bool
+	// rzArgs and trzArgs are the terminal drag-and-drop upload flag fields.
+	rzArgs       string
+	rzArgsFocus  bool
+	trzArgs      string
+	trzArgsFocus bool
+	edForm       *editorsForm
+	edFormOpen   bool
 	// termCustom shows the terminal type setting's custom field, termText
 	// its text; termFocus is set while it has the keyboard (termTypeRow).
 	termCustom bool
@@ -623,6 +646,10 @@ type App struct {
 	cmdNow   func() time.Time
 	// audit is one log for every pane, so concurrent writes share its lock.
 	audit *audit.Log
+	// appLog is SSHYard's local runtime diagnostic log when LogsDir is set.
+	appLogMu        sync.Mutex
+	appLog          *applog.Logger
+	stdLogInstalled bool
 	// aiRecent is the AI pane last used on a host, by host ID.
 	aiRecent map[string]int
 	aiLines  float64
@@ -676,8 +703,8 @@ type App struct {
 	localName string
 	// Launch requests wait for startup and the app lock. The UI thread
 	// owns this state.
-	launchDirs  []string
-	launchReady bool
+	launchActions []func()
+	launchReady   bool
 	// logs is the session logs pane's.
 	logs logsState
 	// toolNames are what the tool panes are called, in the language of
@@ -830,7 +857,8 @@ func (a *App) copySecret(c *ui.Context, s string) {
 
 func (a *App) syncChoices() {
 	a.lkOn.Store(a.settings.LocalKeys)
-	a.xferOn.Store(a.settings.TerminalTransfers)
+	a.xferZmodemOn.Store(a.settings.ZmodemEnabled())
+	a.xferTrzszOn.Store(a.settings.TrzszEnabled())
 	a.returnDirOn.Store(a.settings.ReturnToFolder)
 	sh := a.shell(localID)
 	a.preShell.Store(&sh)
@@ -842,6 +870,9 @@ func (a *App) syncChoices() {
 	a.lineChoice = float64(a.settings.TerminalLineHeight)
 	a.widthChoice = float64(a.settings.TerminalCharWidth)
 	a.keepChoice = float64(a.settings.KeepAliveSeconds)
+	a.idleChoice = float64(a.settings.AntiIdleSeconds)
+	a.idleSendText = a.settings.AntiIdleSend
+	a.idleSendCustom = !isIdlePreset(a.settings.AntiIdleSend)
 	a.concChoice = float64(a.settings.TransferConcurrency)
 	a.openMBChoice = float64(a.settings.OpenConfirmMB)
 	a.osc52KiB = float64(a.settings.OSC52MaxBytes >> 10)
@@ -853,6 +884,8 @@ func (a *App) syncChoices() {
 	a.cmdDoneMin = max(slices.Index(settings.CommandDoneMinOptions, a.settings.CommandDoneMinSeconds), 0)
 	a.metMount = a.settings.MetricsMount
 	a.upMode = a.settings.UploadFileMode
+	a.rzArgs = a.settings.TerminalTransfer.RzArgs
+	a.trzArgs = a.settings.TerminalTransfer.TrzArgs
 	a.aiLines = float64(a.settings.AIContextLines)
 	a.aiDays = float64(a.settings.AIAuditRetentionDays)
 	a.aiWait = float64(a.settings.AIRequestTimeout)
@@ -892,7 +925,11 @@ func (a *App) ApplySettings(s settings.Settings) error {
 	}
 	a.settings = s
 	a.syncMCPHosts(s)
-	a.xferOn.Store(s.TerminalTransfers)
+	if idleSettingsChanged(old, s) {
+		a.syncIdleSend()
+	}
+	a.xferZmodemOn.Store(s.ZmodemEnabled())
+	a.xferTrzszOn.Store(s.TrzszEnabled())
 	if old.Background != s.Background {
 		a.background.preview = nil
 		a.invalidate()
@@ -1022,10 +1059,10 @@ func (a *App) startIndependent() {
 	a.startRenewalReminders()
 	a.post(func() {
 		a.launchReady = true
-		if len(a.launchDirs) == 0 && a.settings.OpenLocalOnStart && len(a.ws.Tabs) == 0 {
+		if len(a.launchActions) == 0 && a.settings.OpenLocalOnStart && len(a.ws.Tabs) == 0 {
 			a.OpenLocalTerminal()
 		}
-		a.openLaunchDirs()
+		a.openLaunches()
 	})
 }
 
@@ -1139,6 +1176,52 @@ func (a *App) Close() {
 		a.closeSecrets(a.kc)
 	}
 	a.unlock.ready.Store(false)
+	a.closeAppLog()
+}
+
+func (a *App) openAppLog() {
+	if a.p.LogsDir == "" {
+		return
+	}
+	a.appLogMu.Lock()
+	defer a.appLogMu.Unlock()
+	if a.appLog != nil {
+		return
+	}
+	lg, err := applog.Open(a.p.LogsDir, applog.Options{})
+	if err != nil {
+		log.Printf("sshyard: runtime log unavailable: %v", err)
+		return
+	}
+	a.appLog = lg
+	if a.p.InstallStdLog {
+		log.SetOutput(applog.Tee(lg, os.Stderr))
+		a.stdLogInstalled = true
+	}
+}
+
+func (a *App) closeAppLog() {
+	a.appLogMu.Lock()
+	lg := a.appLog
+	installed := a.stdLogInstalled
+	a.appLog = nil
+	a.stdLogInstalled = false
+	a.appLogMu.Unlock()
+	if installed {
+		log.SetOutput(os.Stderr)
+	}
+	if lg != nil {
+		_ = lg.Close()
+	}
+}
+
+func (a *App) logEvent(level, component, message string, fields map[string]any) {
+	a.appLogMu.Lock()
+	lg := a.appLog
+	a.appLogMu.Unlock()
+	if lg != nil {
+		lg.Event(level, component, message, fields)
+	}
 }
 
 // Open where a new session goes.
@@ -1171,8 +1254,12 @@ func (a *App) openIn(hostID string, kind layout.Kind, at openAt, from *conn, dir
 			return 0, a.openSystemDesktop(h)
 		}
 	}
+	var target *dockerTarget
+	if kind == layout.Files && from != nil && from.host.ID == hostID {
+		target = from.dockerTarget
+	}
 	if ex := a.singleAt(kind, at); ex != nil {
-		return a.reuse(ex, hostID, 0)
+		return a.reuseTarget(ex, paneTarget{hostID: hostID, docker: target}, 0)
 	}
 	c, err := a.makeConnIn(hostID, kind, 0, dir)
 	var inUse *serialInUseError
@@ -1184,6 +1271,7 @@ func (a *App) openIn(hostID string, kind layout.Kind, at openAt, from *conn, dir
 	if err != nil {
 		return 0, err
 	}
+	c.dockerTarget = target
 	a.place(c, at)
 	return c.id, nil
 }
@@ -1292,6 +1380,8 @@ func (a *App) makeConnIn(hostID string, kind layout.Kind, link int, dir string) 
 		a.spaceTerm(c.tv)
 		a.armOSC52(c)
 		a.armTransfers(c)
+		a.armExitClose(c)
+		c.s.SetIdleSend(idleSendFor(a.settings, h))
 		if a.termSeq == nil {
 			a.termSeq = map[string]int{}
 		}
@@ -1372,7 +1462,9 @@ func (a *App) connectionNeedsSecrets(h assets.Host) bool {
 	for _, hop := range path {
 		switch hop.Auth {
 		case assets.AuthKey:
-			return true
+			if !isTemp(hop.ID) {
+				return true
+			}
 		case assets.AuthCredential:
 			cr, ok := a.store.Credential(hop.CredentialID)
 			if !ok || cr.Kind != assets.CredPassword || a.typed[keychain.Cred(cr.ID, keychain.Password)] == "" {
@@ -1406,6 +1498,7 @@ func (a *App) hostConfig(h assets.Host, c *conn, creds func(context.Context) (se
 		Credentials: creds,
 		Ask:         a.challengeAsker(c),
 		PreConnect:  a.preConnect(h, c),
+		Timeout:     time.Duration(h.ConnectTimeout) * time.Second,
 	}
 	path, err := a.store.JumpPath(h.ID)
 	if err != nil && !errors.Is(err, assets.ErrNotFound) {
@@ -1415,6 +1508,7 @@ func (a *App) hostConfig(h assets.Host, c *conn, creds func(context.Context) (se
 	for _, j := range path {
 		cfg.Jumps = append(cfg.Jumps, session.Hop{
 			Name: j.Label(), ID: j.ID, Addr: j.Addr(), User: j.User, HostKey: a.known.Callback(),
+			Timeout:     time.Duration(j.ConnectTimeout) * time.Second,
 			Credentials: func(context.Context) (session.Credentials, error) { return a.credentials(c, j) },
 		})
 	}
@@ -1532,6 +1626,9 @@ func (a *App) credentials(c *conn, h assets.Host) (session.Credentials, error) {
 	var out session.Credentials
 	switch h.Auth {
 	case assets.AuthPassword, assets.AuthKey:
+		if h.Auth == assets.AuthKey && isTemp(h.ID) {
+			return a.quickIdentityCredentials(h.ID, typed)
+		}
 		return a.hostCredentials(h, typed)
 	case assets.AuthAgent:
 		out.Agent = true
@@ -1633,7 +1730,9 @@ func (a *App) localKeyCredentials(out *session.Credentials, h assets.Host, typed
 	}
 	out.LocalKeys = f.Keys
 	out.OnKey = func(id string) {
-		a.lk.SetLast(h.ID, id)
+		if !isTemp(h.ID) {
+			a.lk.SetLast(h.ID, id)
+		}
 		a.rememberOnLogin(id)
 	}
 }

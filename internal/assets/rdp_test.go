@@ -57,6 +57,7 @@ func TestRDPHostValidate(t *testing.T) {
 		{"credential", "", "", func(h *Host) { h.Auth, h.CredentialID = AuthCredential, "c" }},
 		{"minimum", "", "", func(h *Host) { h.RDP = &RDPOptions{Security: "nla", Width: 200, Height: 200} }},
 		{"maximum", "", "", func(h *Host) { h.RDP = &RDPOptions{Security: "tls", Width: 8192, Height: 8192} }},
+		{"standard rdp", "", "", func(h *Host) { h.RDP = &RDPOptions{Security: "rdp"} }},
 		{"missing address", "address", "required", func(h *Host) { h.Address = "" }},
 		{"invalid address", "address", "invalid", func(h *Host) { h.Address = "an address" }},
 		{"invalid port", "port", "out of range", func(h *Host) { h.Port = 65536 }},

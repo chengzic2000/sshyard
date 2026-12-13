@@ -71,7 +71,14 @@ func TestRDPSessionTLSDesktop(t *testing.T) {
 			select {
 			case <-inputSeen:
 			case err := <-serverErr:
-				t.Fatalf("server before input: %v", err)
+				// The server logs off as soon as it has seen the input, so
+				// both may be ready at once: its result is checked below.
+				select {
+				case <-inputSeen:
+					serverErr <- err
+				default:
+					t.Fatalf("server before input: %v", err)
+				}
 			case <-time.After(3 * time.Second):
 				t.Fatal("server did not receive a key event")
 			}

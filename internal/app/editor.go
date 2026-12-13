@@ -101,9 +101,9 @@ func editorReadLimit(size int64) int64 {
 
 // editorWin is the editor window on the host's server, or on this
 // computer (remote false), whatever host the files came from.
-func (a *App) editorWin(hostID string, remote bool) *conn {
+func (a *App) editorWin(from *conn, remote bool) *conn {
 	for _, c := range a.conns {
-		if ew := c.ed; ew != nil && ew.local == !remote && (!remote || c.host.ID == hostID) {
+		if ew := c.ed; ew != nil && ew.local == !remote && (!remote || sameServer(c, from)) {
 			return c
 		}
 	}
@@ -112,8 +112,8 @@ func (a *App) editorWin(hostID string, remote bool) *conn {
 
 // editorTab is the tab showing the file p, of the host's server or of
 // this computer, and its window.
-func (a *App) editorTab(hostID string, remote bool, p string) (*conn, *editState) {
-	if cn := a.editorWin(hostID, remote); cn != nil {
+func (a *App) editorTab(from *conn, remote bool, p string) (*conn, *editState) {
+	if cn := a.editorWin(from, remote); cn != nil {
 		for _, ed := range cn.ed.tabs {
 			if ed.path == p {
 				return cn, ed
@@ -141,7 +141,7 @@ func (a *App) showTab(cn *conn, ed *editState) {
 // or an editor window) on its host's server (remote), or on this computer:
 // the one open, else a new one, showing the folder dir.
 func (a *App) editorFor(from *conn, remote bool, dir string) (*conn, error) {
-	if cn := a.editorWin(from.host.ID, remote); cn != nil {
+	if cn := a.editorWin(from, remote); cn != nil {
 		return cn, nil
 	}
 	if a.p.OpenWindow == nil {
@@ -154,6 +154,7 @@ func (a *App) editorFor(from *conn, remote bool, dir string) (*conn, error) {
 			return nil, err
 		}
 		cn = c
+		cn.dockerTarget = from.dockerTarget
 		cn.fs.remote.dir = dir
 	} else {
 		a.nextConn++
@@ -173,7 +174,7 @@ func (a *App) editorFor(from *conn, remote bool, dir string) (*conn, error) {
 // of its host (or of this computer), which opens if there is none.
 func (a *App) openFileEditor(from *conn, remote bool, p string, data []byte, ver sftpsvc.Version) {
 	name := sideBase(remote, p)
-	if cn, ed := a.editorTab(from.host.ID, remote, p); ed != nil {
+	if cn, ed := a.editorTab(from, remote, p); ed != nil {
 		a.showTab(cn, ed)
 		return
 	}
@@ -555,6 +556,9 @@ func (a *App) editorWindowView(c *ui.Context, cn *conn) {
 	place := m.Local()
 	if !ew.local {
 		place = a.pv(cn.host.Label())
+		if name := cn.containerName(); name != "" {
+			place = m.EditorContainerPlace(place, a.pv(shownName(name)))
+		}
 	}
 	title := place
 	if ed != nil {
@@ -658,6 +662,7 @@ func (a *App) editorWindowView(c *ui.Context, cn *conn) {
 	}
 	a.askView(c, cn, m)
 	a.deleteView(c, cn, m)
+	a.unsafeDstView(c, cn, m)
 	a.conflictView(c, cn, m)
 	a.openAskView(c, cn, m)
 	a.withView(c, cn, tok, m)

@@ -2,6 +2,8 @@ package rdp
 
 import (
 	"bytes"
+	"crypto/rand"
+	"crypto/rsa"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -14,10 +16,20 @@ var x224DataHeader = []byte{2, 0xf0, 0x80}
 
 type rdpTransport struct {
 	net.Conn
-	protocol uint32
-	userID   uint16
-	globalID uint16
-	channels map[string]uint16
+	protocol     uint32
+	cert         [32]byte
+	serverPubKey *rsa.PublicKey
+	sec          *rdpSecurity
+	licensed     bool
+	userID       uint16
+	globalID     uint16
+	channels     map[string]uint16
+}
+
+func (t *rdpTransport) clearKeys() {
+	if t.sec != nil {
+		t.sec.clear()
+	}
 }
 
 func (t *rdpTransport) connectMCS(cfg Config) error {
@@ -36,9 +48,20 @@ func (t *rdpTransport) connectMCS(cfg Config) error {
 	if err != nil {
 		return err
 	}
-	settings, err := parseServerGCC(gcc, requestedProtocols(cfg.Security), len(names))
+	settings, err := parseServerGCC(gcc, t.protocol, requestedProtocols(cfg.Security), len(names))
 	if err != nil {
 		return err
+	}
+	if t.protocol == protocolRDP {
+		sc, err := parseServerCertificate(settings.serverCert)
+		if err != nil {
+			return err
+		}
+		if err := cfg.VerifyCert(cfg.Addr, sc.chain); err != nil {
+			return &Error{Kind: KindCert, Err: err}
+		}
+		t.serverPubKey = sc.pub
+		t.cert = sc.fingerprint
 	}
 	if err := t.attachMCS(); err != nil {
 		return err
@@ -55,11 +78,30 @@ func (t *rdpTransport) connectMCS(cfg Config) error {
 	for i, id := range settings.ids {
 		t.channels[names[i]] = id
 	}
-	if settings.skipJoin {
-		return nil
+	if !settings.skipJoin {
+		for _, id := range append([]uint16{t.userID, t.globalID}, settings.ids...) {
+			if err := t.joinMCS(id); err != nil {
+				return err
+			}
+		}
 	}
-	for _, id := range append([]uint16{t.userID, t.globalID}, settings.ids...) {
-		if err := t.joinMCS(id); err != nil {
+	if t.protocol == protocolRDP {
+		var clientRandom [32]byte
+		if _, err := rand.Read(clientRandom[:]); err != nil {
+			return err
+		}
+		pdu, err := securityExchangePDU(t.serverPubKey, clientRandom)
+		if err != nil {
+			clear(clientRandom[:])
+			return err
+		}
+		if err := t.sendRawData(t.globalID, pdu); err != nil {
+			clear(clientRandom[:])
+			return err
+		}
+		t.sec, err = newRDPSecurity(settings.encMethod, settings.encLevel, clientRandom, settings.serverRandom)
+		clear(clientRandom[:])
+		if err != nil {
 			return err
 		}
 	}
@@ -211,7 +253,7 @@ func unwrapMCS(p []byte) ([]byte, error) {
 	return p, nil
 }
 
-func (t *rdpTransport) sendData(channel uint16, p []byte) error {
+func (t *rdpTransport) sendRawData(channel uint16, p []byte) error {
 	if t.userID < mcsUserIDBase || channel == 0 || len(p) > 0x7fff {
 		return protocolError("invalid MCS Send Data Request parameters")
 	}
@@ -223,12 +265,82 @@ func (t *rdpTransport) sendData(channel uint16, p []byte) error {
 	return t.writeMCS(data)
 }
 
+func (t *rdpTransport) sendEncrypted(channel uint16, flags uint16, p []byte) error {
+	sig, ciphertext := t.sec.encrypt(p, false)
+	frame := make([]byte, 12+len(ciphertext))
+	binary.LittleEndian.PutUint16(frame, flags|secEncrypt)
+	copy(frame[4:12], sig[:])
+	copy(frame[12:], ciphertext)
+	defer clear(frame)
+	return t.sendRawData(channel, frame)
+}
+
+func (t *rdpTransport) sendData(channel uint16, p []byte) error {
+	if t.sec != nil {
+		return t.sendEncrypted(channel, 0, p)
+	}
+	return t.sendRawData(channel, p)
+}
+
+func (t *rdpTransport) sendFastInput(events []wireInput) error {
+	if t.sec == nil {
+		p, err := encodeFastInput(events)
+		if err != nil {
+			return err
+		}
+		if err := writeRDP(t, p); err != nil {
+			return transportError(err)
+		}
+		return nil
+	}
+	if len(events) > 15 {
+		return errors.New("encrypted RDP fast-path input exceeds 15 events")
+	}
+	body, err := encodeFastInputEvents(events)
+	if err != nil {
+		return err
+	}
+	sig, ciphertext := t.sec.encrypt(body, false)
+	total := 1 + 1 + len(sig) + len(ciphertext)
+	var p []byte
+	if total <= 127 {
+		p = make([]byte, 0, total)
+		p = append(p, byte(len(events))<<2|fastPathEncrypted, byte(total))
+	} else {
+		total++
+		p = make([]byte, 0, total)
+		p = append(p, byte(len(events))<<2|fastPathEncrypted, byte(total>>8)|0x80, byte(total))
+	}
+	p = append(p, sig[:]...)
+	p = append(p, ciphertext...)
+	if err := writeRDP(t, p); err != nil {
+		return transportError(err)
+	}
+	return nil
+}
+
 func (t *rdpTransport) receiveData() (uint16, []byte, bool, error) {
 	p, fast, err := readRDPFrame(t.Conn, true)
 	if err != nil {
 		return 0, nil, false, transportError(err)
 	}
 	if fast {
+		if t.sec != nil && t.sec.encryptsServerToClient() {
+			if p[0]&fastPathEncrypted == 0 {
+				return 0, nil, false, securityError(0, "unencrypted RDP fast-path output on encrypted connection")
+			}
+			if len(p) < 9 {
+				return 0, nil, false, protocolError("truncated encrypted RDP fast-path output")
+			}
+			plain, err := t.sec.decrypt(p[1:9], p[9:], p[0]&fastPathSecureChecksum != 0)
+			if err != nil {
+				return 0, nil, false, err
+			}
+			out := make([]byte, 1+len(plain))
+			out[0] = p[0] &^ (fastPathEncrypted | fastPathSecureChecksum)
+			copy(out[1:], plain)
+			return 0, out, true, nil
+		}
 		return 0, p, true, nil
 	}
 	p, err = unwrapMCS(p)
@@ -243,7 +355,49 @@ func (t *rdpTransport) receiveData() (uint16, []byte, bool, error) {
 	if !ok || channel == 0 {
 		return 0, nil, false, protocolError("invalid MCS Send Data Indication length or channel")
 	}
-	return channel, data, false, nil
+	if t.sec == nil {
+		return channel, data, false, nil
+	}
+	if !t.sec.encryptsServerToClient() {
+		if channel == t.globalID && !t.licensed && len(data) >= 8 &&
+			binary.LittleEndian.Uint16(data) == secLicensePkt|secLicenseEncryptCS &&
+			binary.LittleEndian.Uint16(data[2:]) == 0 && validLicensePreamble(data[4:]) {
+			t.sec.encryptLicenseCS = true
+		}
+		return channel, data, false, nil
+	}
+	if len(data) < 4 {
+		return 0, nil, false, protocolError("truncated standard RDP security header")
+	}
+	flags := binary.LittleEndian.Uint16(data)
+	flagsHi := binary.LittleEndian.Uint16(data[2:])
+	if flags&secEncrypt != 0 {
+		if len(data) < 12 {
+			return 0, nil, false, protocolError("truncated encrypted standard RDP security header")
+		}
+		plain, err := t.sec.decrypt(data[4:12], data[12:], flags&secSecureChecksum != 0)
+		if err != nil {
+			return 0, nil, false, err
+		}
+		if flags&secLicensePkt != 0 {
+			if flags&secLicenseEncryptCS != 0 {
+				t.sec.encryptLicenseCS = true
+			}
+			wrapped := make([]byte, 4+len(plain))
+			binary.LittleEndian.PutUint16(wrapped, flags&(secLicensePkt|secLicenseEncryptCS))
+			binary.LittleEndian.PutUint16(wrapped[2:], flagsHi)
+			copy(wrapped[4:], plain)
+			return channel, wrapped, false, nil
+		}
+		return channel, plain, false, nil
+	}
+	if channel == t.globalID && !t.licensed && flags&secLicensePkt != 0 {
+		if flags&secLicenseEncryptCS != 0 {
+			t.sec.encryptLicenseCS = true
+		}
+		return channel, data, false, nil
+	}
+	return 0, nil, false, securityError(uint32(flags), "unencrypted RDP packet on encrypted connection")
 }
 
 func (t *rdpTransport) disconnect() error {

@@ -19,15 +19,19 @@ const (
 	ProtoSerial Protocol = "serial"
 	// ProtoRDP is a Remote Desktop Protocol server.
 	ProtoRDP Protocol = "rdp"
+	// ProtoADB is an Android device's shell, reached through this
+	// computer's adb server: its Address is the device's serial number,
+	// or host:port for a device debugged over the network.
+	ProtoADB Protocol = "adb"
 )
 
 // DefaultPort is the port a host of p listens on unless told otherwise;
-// 0 for a serial host.
+// 0 for a serial or ADB host, whose address is all there is.
 func (p Protocol) DefaultPort() int {
 	switch p {
 	case ProtoTelnet:
 		return 23
-	case ProtoSerial:
+	case ProtoSerial, ProtoADB:
 		return 0
 	case ProtoRDP:
 		return 3389
@@ -113,6 +117,9 @@ func (h Host) LogsIn() bool {
 
 // streamTarget is Target for a non-SSH host.
 func (h Host) streamTarget() string {
+	if h.Protocol == ProtoADB {
+		return "adb://" + h.Address
+	}
 	if h.Protocol == ProtoSerial {
 		if h.Serial == nil {
 			return ""
@@ -145,14 +152,25 @@ func (h *Host) normalizeStream() {
 	h.CwdFollow = false
 	h.TerminalDir, h.RemoteDir, h.LocalDir, h.Tmux = "", "", "", ""
 	h.Startup, h.PreConnect, h.PreConnectTimeout = false, false, 0
+	if h.Protocol != ProtoTelnet {
+		h.ConnectTimeout = 0
+	}
 	h.SFTPSudo, h.FileProtocol = false, FileAuto
-	h.Metrics = MetricsFollow
+	h.Metrics, h.ExitClose = MetricsFollow, ExitCloseFollow
 	h.AIPolicy = AIPolicy{}
 	if h.IsRDP() {
 		h.normalizeRDP()
 		return
 	}
 	h.JumpChain = nil
+	if h.Protocol == ProtoADB {
+		// The adb server reaches the device: no port, proxy, login or
+		// line settings of its own.
+		h.Port, h.ProxyID, h.User = 0, "", ""
+		h.Auth, h.CredentialID = AuthNone, ""
+		h.Serial, h.NewLine, h.LocalEcho, h.Backspace = nil, "", false, ""
+		return
+	}
 	if h.Protocol == ProtoSerial {
 		h.Address, h.Port, h.ProxyID = "", 0, ""
 		if h.Serial == nil {
@@ -176,6 +194,13 @@ func (h Host) validateStream() error {
 			return &FieldError{"address", "invalid"}
 		case h.Port < 1 || h.Port > 65535:
 			return &FieldError{"port", "out of range"}
+		}
+	case ProtoADB:
+		switch {
+		case h.Address == "":
+			return &FieldError{"adbDevice", "required"}
+		case strings.ContainsAny(h.Address, " \t/@"):
+			return &FieldError{"adbDevice", "invalid"}
 		}
 	case ProtoSerial:
 		if h.Serial.Device == "" {

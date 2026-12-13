@@ -49,7 +49,7 @@ func (o *RDPOptions) validate() error {
 		return &FieldError{"rdp", "required"}
 	}
 	switch o.Security {
-	case "", "nla", "tls":
+	case "", "nla", "tls", "rdp":
 	default:
 		return &FieldError{"security", "unknown"}
 	}

@@ -214,8 +214,12 @@ func TmuxNameOK(name string) bool {
 }
 
 // runTmux runs script under sh, args its $1 …, its stdout returned and
-// the last line of its stderr in the error of a failure.
+// the last line of its stderr in the error of a failure. A Windows
+// OpenSSH server does not run sh: ErrNoTmux.
 func runTmux(ctx context.Context, client *ssh.Client, script string, args ...string) ([]byte, error) {
+	if WindowsServer(client) {
+		return nil, ErrNoTmux
+	}
 	var out, errb bytes.Buffer
 	cmd := "sh -c " + shellQuote(script) + " _"
 	for _, a := range args {

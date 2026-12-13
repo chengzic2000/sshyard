@@ -8,6 +8,7 @@ import (
 
 	"github.com/Licoy/sshyard/internal/assets"
 	"github.com/Licoy/sshyard/internal/icons"
+	"github.com/Licoy/sshyard/internal/keychain"
 	"github.com/Licoy/sshyard/internal/sshconfig"
 	"github.com/Licoy/sshyard/internal/theme"
 	"github.com/Licoy/sshyard/locales"
@@ -51,6 +52,14 @@ func (a *App) dropTemp(id string) {
 	a.mu.Lock()
 	delete(a.typed, "ask/"+id)
 	delete(a.typedGen, "ask/"+id)
+	if _, ok := a.quickIdentities[id]; ok {
+		delete(a.quickIdentities, id)
+		for _, kind := range []keychain.Kind{keychain.Password, keychain.Passphrase} {
+			key := keychain.Host(id, kind)
+			delete(a.typed, key)
+			delete(a.typedGen, key)
+		}
+	}
 	a.mu.Unlock()
 }
 
@@ -129,38 +138,60 @@ func (a *App) QuickConnect(m locales.Messages) bool {
 			hop.User = cr.User
 		}
 	}
+	h := a.quickSSH(hop, ch)
+	return a.quickOpen(m, f, h)
+}
+
+func (a *App) quickSSH(hop sshconfig.Hop, choice authChoice) assets.Host {
 	if hop.User == "" {
 		hop.User = a.localUser()
 	}
-	if hop.Port == 0 {
-		hop.Port = 22
-	}
 	a.nextTemp++
-	h := assets.Host{
-		ID: tempPrefix + strconv.Itoa(a.nextTemp), Name: hop.Host, Address: hop.Host, Port: hop.Port, User: hop.User,
-		Auth: ch.method, CredentialID: ch.cred, CwdFollow: true,
+	return assets.Host{
+		ID: tempPrefix + strconv.Itoa(a.nextTemp), Name: hop.Host, Address: hop.Host,
+		Port: hop.Port, User: hop.User,
+		Auth: choice.method, CredentialID: choice.cred, CwdFollow: true,
 	}
+}
+
+// connectTemp opens a tab using credentials kept for this temporary host.
+func (a *App) connectTemp(h assets.Host, password, identity string) (int, error) {
+	a.temps[h.ID] = h
+	if password != "" || identity != "" {
+		a.mu.Lock()
+		key := "ask/" + h.ID
+		if identity != "" {
+			if a.quickIdentities == nil {
+				a.quickIdentities = make(map[string]string)
+			}
+			a.quickIdentities[h.ID] = identity
+			key = keychain.Host(h.ID, keychain.Password)
+		}
+		if password != "" {
+			a.typed[key] = password
+			a.typedGen[key]++
+		}
+		a.mu.Unlock()
+	}
+	id, err := a.Connect(h.ID, openAt{})
+	if err != nil {
+		a.dropTemp(h.ID)
+	}
+	return id, err
+}
+
+func (a *App) quickOpen(m locales.Messages, f *quickForm, h assets.Host) bool {
 	h.Normalize()
 	if err := h.Validate(); err != nil {
 		f.err = fieldError(m, err)
 		return false
 	}
-	return a.quickOpen(m, f, h)
-}
-
-// quickOpen connects to the temporary host h, with the password typed
-// in the sheet when it asks for one.
-func (a *App) quickOpen(m locales.Messages, f *quickForm, h assets.Host) bool {
-	a.temps[h.ID] = h
-	if h.Auth == assets.AuthAsk && f.password != "" {
-		a.mu.Lock()
-		a.typed["ask/"+h.ID] = f.password
-		a.typedGen["ask/"+h.ID]++
-		a.mu.Unlock()
-	}
+	password := f.password
 	f.password = ""
-	if _, err := a.Connect(h.ID, openAt{}); err != nil {
-		delete(a.temps, h.ID)
+	if h.Auth != assets.AuthAsk {
+		password = ""
+	}
+	if _, err := a.connectTemp(h, password, ""); err != nil {
 		f.err = m.ErrGeneric(err.Error())
 		return false
 	}
@@ -197,11 +228,6 @@ func (a *App) quickStream(m locales.Messages, f *quickForm, h assets.Host) bool 
 	}
 	a.nextTemp++
 	h.ID = tempPrefix + strconv.Itoa(a.nextTemp)
-	h.Normalize()
-	if err := h.Validate(); err != nil {
-		f.err = fieldError(m, err)
-		return false
-	}
 	return a.quickOpen(m, f, h)
 }
 
@@ -213,6 +239,11 @@ func (a *App) SaveTempAs(id int) {
 		return
 	}
 	h := cn.host
+	if h.Auth == assets.AuthKey {
+		// The CLI identity serves this session only. The save form can
+		// choose a credential for future sessions independently.
+		h.Auth = assets.AuthAsk
+	}
 	a.openEditor(&h)
 	a.form.isNew, a.form.promote = true, h.ID
 }

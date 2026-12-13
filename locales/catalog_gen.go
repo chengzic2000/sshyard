@@ -1385,6 +1385,240 @@ func (msgs Messages) KeepAlive() string {
 	return Catalog.Format(msgs.locale, "keepAlive", nil)
 }
 
+// KeepAliveNote says "SSH keepalives keep the connection itself open. They do not stop a server from closing a session nobody types in: use…"
+// in the language the app shows.
+func KeepAliveNote() string { return In(i18n.Locale()).KeepAliveNote() }
+
+// KeepAliveNote says "SSH keepalives keep the connection itself open. They do not stop a server from closing a session nobody types in: use…"
+// in the language of msgs.
+func (msgs Messages) KeepAliveNote() string {
+	return Catalog.Format(msgs.locale, "keepAliveNote", nil)
+}
+
+// AntiIdle says "Anti-idle"
+// in the language the app shows.
+func AntiIdle() string { return In(i18n.Locale()).AntiIdle() }
+
+// AntiIdle says "Anti-idle"
+// in the language of msgs.
+func (msgs Messages) AntiIdle() string {
+	return Catalog.Format(msgs.locale, "antiIdle", nil)
+}
+
+// AntiIdleNote says "After a time without typing, types into SSH and Telnet terminals so servers that close idle sessions (a shell's TMOUT…"
+// in the language the app shows.
+func AntiIdleNote() string { return In(i18n.Locale()).AntiIdleNote() }
+
+// AntiIdleNote says "After a time without typing, types into SSH and Telnet terminals so servers that close idle sessions (a shell's TMOUT…"
+// in the language of msgs.
+func (msgs Messages) AntiIdleNote() string {
+	return Catalog.Format(msgs.locale, "antiIdleNote", nil)
+}
+
+// AntiIdleSeconds says "Send after idle (seconds)"
+// in the language the app shows.
+func AntiIdleSeconds() string { return In(i18n.Locale()).AntiIdleSeconds() }
+
+// AntiIdleSeconds says "Send after idle (seconds)"
+// in the language of msgs.
+func (msgs Messages) AntiIdleSeconds() string {
+	return Catalog.Format(msgs.locale, "antiIdleSeconds", nil)
+}
+
+// AntiIdleSend says "Input to send"
+// in the language the app shows.
+func AntiIdleSend() string { return In(i18n.Locale()).AntiIdleSend() }
+
+// AntiIdleSend says "Input to send"
+// in the language of msgs.
+func (msgs Messages) AntiIdleSend() string {
+	return Catalog.Format(msgs.locale, "antiIdleSend", nil)
+}
+
+// AntiIdleSendEnter says "Enter"
+// in the language the app shows.
+func AntiIdleSendEnter() string { return In(i18n.Locale()).AntiIdleSendEnter() }
+
+// AntiIdleSendEnter says "Enter"
+// in the language of msgs.
+func (msgs Messages) AntiIdleSendEnter() string {
+	return Catalog.Format(msgs.locale, "antiIdleSendEnter", nil)
+}
+
+// AntiIdleSendSpaceEnter says "Space + Enter"
+// in the language the app shows.
+func AntiIdleSendSpaceEnter() string { return In(i18n.Locale()).AntiIdleSendSpaceEnter() }
+
+// AntiIdleSendSpaceEnter says "Space + Enter"
+// in the language of msgs.
+func (msgs Messages) AntiIdleSendSpaceEnter() string {
+	return Catalog.Format(msgs.locale, "antiIdleSendSpaceEnter", nil)
+}
+
+// AntiIdleSendNul says "NUL byte"
+// in the language the app shows.
+func AntiIdleSendNul() string { return In(i18n.Locale()).AntiIdleSendNul() }
+
+// AntiIdleSendNul says "NUL byte"
+// in the language of msgs.
+func (msgs Messages) AntiIdleSendNul() string {
+	return Catalog.Format(msgs.locale, "antiIdleSendNul", nil)
+}
+
+// AntiIdleSendCustom says "Custom"
+// in the language the app shows.
+func AntiIdleSendCustom() string { return In(i18n.Locale()).AntiIdleSendCustom() }
+
+// AntiIdleSendCustom says "Custom"
+// in the language of msgs.
+func (msgs Messages) AntiIdleSendCustom() string {
+	return Catalog.Format(msgs.locale, "antiIdleSendCustom", nil)
+}
+
+// AntiIdleSendHint says "Escapes: \\r Enter, \\n, \\t, \\e Esc, \\0 NUL, \\xHH, \\\\. A shell's TMOUT resets only on a whole line, so keep an Enter in…"
+// in the language the app shows.
+func AntiIdleSendHint() string { return In(i18n.Locale()).AntiIdleSendHint() }
+
+// AntiIdleSendHint says "Escapes: \\r Enter, \\n, \\t, \\e Esc, \\0 NUL, \\xHH, \\\\. A shell's TMOUT resets only on a whole line, so keep an Enter in…"
+// in the language of msgs.
+func (msgs Messages) AntiIdleSendHint() string {
+	return Catalog.Format(msgs.locale, "antiIdleSendHint", nil)
+}
+
+// AntiIdleSendInvalid says "The input to send must be 1 to 32 bytes, using only the escapes \\r \\n \\t \\e \\0 \\xHH \\\\."
+// in the language the app shows.
+func AntiIdleSendInvalid() string { return In(i18n.Locale()).AntiIdleSendInvalid() }
+
+// AntiIdleSendInvalid says "The input to send must be 1 to 32 bytes, using only the escapes \\r \\n \\t \\e \\0 \\xHH \\\\."
+// in the language of msgs.
+func (msgs Messages) AntiIdleSendInvalid() string {
+	return Catalog.Format(msgs.locale, "antiIdleSendInvalid", nil)
+}
+
+// AntiIdleWhen says "When to send"
+// in the language the app shows.
+func AntiIdleWhen() string { return In(i18n.Locale()).AntiIdleWhen() }
+
+// AntiIdleWhen says "When to send"
+// in the language of msgs.
+func (msgs Messages) AntiIdleWhen() string {
+	return Catalog.Format(msgs.locale, "antiIdleWhen", nil)
+}
+
+// AntiIdlePromptOnly says "At an empty prompt"
+// in the language the app shows.
+func AntiIdlePromptOnly() string { return In(i18n.Locale()).AntiIdlePromptOnly() }
+
+// AntiIdlePromptOnly says "At an empty prompt"
+// in the language of msgs.
+func (msgs Messages) AntiIdlePromptOnly() string {
+	return Catalog.Format(msgs.locale, "antiIdlePromptOnly", nil)
+}
+
+// AntiIdleAnytime says "Whenever idle"
+// in the language the app shows.
+func AntiIdleAnytime() string { return In(i18n.Locale()).AntiIdleAnytime() }
+
+// AntiIdleAnytime says "Whenever idle"
+// in the language of msgs.
+func (msgs Messages) AntiIdleAnytime() string {
+	return Catalog.Format(msgs.locale, "antiIdleAnytime", nil)
+}
+
+// AntiIdleWhenNote says "At an empty prompt sends nothing while a command runs or something is typed on the line. Whenever idle also sends whi…"
+// in the language the app shows.
+func AntiIdleWhenNote() string { return In(i18n.Locale()).AntiIdleWhenNote() }
+
+// AntiIdleWhenNote says "At an empty prompt sends nothing while a command runs or something is typed on the line. Whenever idle also sends whi…"
+// in the language of msgs.
+func (msgs Messages) AntiIdleWhenNote() string {
+	return Catalog.Format(msgs.locale, "antiIdleWhenNote", nil)
+}
+
+// AntiIdleSecondsInvalid says "The anti-idle interval must be between {min} and {max} seconds."
+// in the language the app shows.
+func AntiIdleSecondsInvalid(min string, max string) string {
+	return In(i18n.Locale()).AntiIdleSecondsInvalid(min, max)
+}
+
+// AntiIdleSecondsInvalid says "The anti-idle interval must be between {min} and {max} seconds."
+// in the language of msgs.
+func (msgs Messages) AntiIdleSecondsInvalid(min string, max string) string {
+	return Catalog.Format(msgs.locale, "antiIdleSecondsInvalid", map[string]any{"min": min, "max": max})
+}
+
+// AntiIdleFollow says "Follow global"
+// in the language the app shows.
+func AntiIdleFollow() string { return In(i18n.Locale()).AntiIdleFollow() }
+
+// AntiIdleFollow says "Follow global"
+// in the language of msgs.
+func (msgs Messages) AntiIdleFollow() string {
+	return Catalog.Format(msgs.locale, "antiIdleFollow", nil)
+}
+
+// AntiIdleHostOn says "On"
+// in the language the app shows.
+func AntiIdleHostOn() string { return In(i18n.Locale()).AntiIdleHostOn() }
+
+// AntiIdleHostOn says "On"
+// in the language of msgs.
+func (msgs Messages) AntiIdleHostOn() string {
+	return Catalog.Format(msgs.locale, "antiIdleHostOn", nil)
+}
+
+// AntiIdleHostOff says "Off"
+// in the language the app shows.
+func AntiIdleHostOff() string { return In(i18n.Locale()).AntiIdleHostOff() }
+
+// AntiIdleHostOff says "Off"
+// in the language of msgs.
+func (msgs Messages) AntiIdleHostOff() string {
+	return Catalog.Format(msgs.locale, "antiIdleHostOff", nil)
+}
+
+// AntiIdleHostHint says "Leave a field empty to use the global setting."
+// in the language the app shows.
+func AntiIdleHostHint() string { return In(i18n.Locale()).AntiIdleHostHint() }
+
+// AntiIdleHostHint says "Leave a field empty to use the global setting."
+// in the language of msgs.
+func (msgs Messages) AntiIdleHostHint() string {
+	return Catalog.Format(msgs.locale, "antiIdleHostHint", nil)
+}
+
+// AntiIdleStateOff says "Off"
+// in the language the app shows.
+func AntiIdleStateOff() string { return In(i18n.Locale()).AntiIdleStateOff() }
+
+// AntiIdleStateOff says "Off"
+// in the language of msgs.
+func (msgs Messages) AntiIdleStateOff() string {
+	return Catalog.Format(msgs.locale, "antiIdleStateOff", nil)
+}
+
+// AntiIdleEvery says "Every {seconds} s"
+// in the language the app shows.
+func AntiIdleEvery(seconds string) string { return In(i18n.Locale()).AntiIdleEvery(seconds) }
+
+// AntiIdleEvery says "Every {seconds} s"
+// in the language of msgs.
+func (msgs Messages) AntiIdleEvery(seconds string) string {
+	return Catalog.Format(msgs.locale, "antiIdleEvery", map[string]any{"seconds": seconds})
+}
+
+// AntiIdleLastSent says "{every} · last sent {time}"
+// in the language the app shows.
+func AntiIdleLastSent(every string, time_ string) string {
+	return In(i18n.Locale()).AntiIdleLastSent(every, time_)
+}
+
+// AntiIdleLastSent says "{every} · last sent {time}"
+// in the language of msgs.
+func (msgs Messages) AntiIdleLastSent(every string, time_ string) string {
+	return Catalog.Format(msgs.locale, "antiIdleLastSent", map[string]any{"every": every, "time": time_})
+}
+
 // AutoReconnect says "Reconnect automatically"
 // in the language the app shows.
 func AutoReconnect() string { return In(i18n.Locale()).AutoReconnect() }
@@ -1413,6 +1647,76 @@ func ReturnToFolderNote() string { return In(i18n.Locale()).ReturnToFolderNote()
 // in the language of msgs.
 func (msgs Messages) ReturnToFolderNote() string {
 	return Catalog.Format(msgs.locale, "returnToFolderNote", nil)
+}
+
+// ExitClose says "When the shell exits"
+// in the language the app shows.
+func ExitClose() string { return In(i18n.Locale()).ExitClose() }
+
+// ExitClose says "When the shell exits"
+// in the language of msgs.
+func (msgs Messages) ExitClose() string {
+	return Catalog.Format(msgs.locale, "exitClose", nil)
+}
+
+// ExitCloseNote says "Closes an SSH or local terminal pane once its shell exits. Close on success closes it only when the shell exited with…"
+// in the language the app shows.
+func ExitCloseNote() string { return In(i18n.Locale()).ExitCloseNote() }
+
+// ExitCloseNote says "Closes an SSH or local terminal pane once its shell exits. Close on success closes it only when the shell exited with…"
+// in the language of msgs.
+func (msgs Messages) ExitCloseNote() string {
+	return Catalog.Format(msgs.locale, "exitCloseNote", nil)
+}
+
+// ExitCloseFollow says "Follow global"
+// in the language the app shows.
+func ExitCloseFollow() string { return In(i18n.Locale()).ExitCloseFollow() }
+
+// ExitCloseFollow says "Follow global"
+// in the language of msgs.
+func (msgs Messages) ExitCloseFollow() string {
+	return Catalog.Format(msgs.locale, "exitCloseFollow", nil)
+}
+
+// ExitCloseNever says "Keep"
+// in the language the app shows.
+func ExitCloseNever() string { return In(i18n.Locale()).ExitCloseNever() }
+
+// ExitCloseNever says "Keep"
+// in the language of msgs.
+func (msgs Messages) ExitCloseNever() string {
+	return Catalog.Format(msgs.locale, "exitCloseNever", nil)
+}
+
+// ExitCloseSuccess says "Close on success"
+// in the language the app shows.
+func ExitCloseSuccess() string { return In(i18n.Locale()).ExitCloseSuccess() }
+
+// ExitCloseSuccess says "Close on success"
+// in the language of msgs.
+func (msgs Messages) ExitCloseSuccess() string {
+	return Catalog.Format(msgs.locale, "exitCloseSuccess", nil)
+}
+
+// ExitCloseAlways says "Always close"
+// in the language the app shows.
+func ExitCloseAlways() string { return In(i18n.Locale()).ExitCloseAlways() }
+
+// ExitCloseAlways says "Always close"
+// in the language of msgs.
+func (msgs Messages) ExitCloseAlways() string {
+	return Catalog.Format(msgs.locale, "exitCloseAlways", nil)
+}
+
+// StateExitedCode says "Session ended (exit code {code})"
+// in the language the app shows.
+func StateExitedCode(code string) string { return In(i18n.Locale()).StateExitedCode(code) }
+
+// StateExitedCode says "Session ended (exit code {code})"
+// in the language of msgs.
+func (msgs Messages) StateExitedCode(code string) string {
+	return Catalog.Format(msgs.locale, "stateExitedCode", map[string]any{"code": code})
 }
 
 // Copy says "Copy"
@@ -1925,6 +2229,16 @@ func ShowSidebar() string { return In(i18n.Locale()).ShowSidebar() }
 // in the language of msgs.
 func (msgs Messages) ShowSidebar() string {
 	return Catalog.Format(msgs.locale, "showSidebar", nil)
+}
+
+// ToggleSidebar says "Toggle Sidebar"
+// in the language the app shows.
+func ToggleSidebar() string { return In(i18n.Locale()).ToggleSidebar() }
+
+// ToggleSidebar says "Toggle Sidebar"
+// in the language of msgs.
+func (msgs Messages) ToggleSidebar() string {
+	return Catalog.Format(msgs.locale, "toggleSidebar", nil)
 }
 
 // ConnectionCount says "{count, plural, one {# connection} other {# connections}}"
@@ -3649,6 +3963,16 @@ func (msgs Messages) QuickInvalid() string {
 	return Catalog.Format(msgs.locale, "quickInvalid", nil)
 }
 
+// QuickLaunchInvalid says "Invalid SSH launch arguments. Check the host, port, and options."
+// in the language the app shows.
+func QuickLaunchInvalid() string { return In(i18n.Locale()).QuickLaunchInvalid() }
+
+// QuickLaunchInvalid says "Invalid SSH launch arguments. Check the host, port, and options."
+// in the language of msgs.
+func (msgs Messages) QuickLaunchInvalid() string {
+	return Catalog.Format(msgs.locale, "quickLaunchInvalid", nil)
+}
+
 // QuickOption says "{option} is not supported here."
 // in the language the app shows.
 func QuickOption(option string) string { return In(i18n.Locale()).QuickOption(option) }
@@ -5323,6 +5647,18 @@ func (msgs Messages) EditorWindowTitle(name string, place string) string {
 	return Catalog.Format(msgs.locale, "editorWindowTitle", map[string]any{"name": name, "place": place})
 }
 
+// EditorContainerPlace says "{host} · Container {name}"
+// in the language the app shows.
+func EditorContainerPlace(host string, name string) string {
+	return In(i18n.Locale()).EditorContainerPlace(host, name)
+}
+
+// EditorContainerPlace says "{host} · Container {name}"
+// in the language of msgs.
+func (msgs Messages) EditorContainerPlace(host string, name string) string {
+	return Catalog.Format(msgs.locale, "editorContainerPlace", map[string]any{"host": host, "name": name})
+}
+
 // EditorFolders says "Folders"
 // in the language the app shows.
 func EditorFolders() string { return In(i18n.Locale()).EditorFolders() }
@@ -5571,6 +5907,36 @@ func CopySkipped(count string) string { return In(i18n.Locale()).CopySkipped(cou
 // in the language of msgs.
 func (msgs Messages) CopySkipped(count string) string {
 	return Catalog.Format(msgs.locale, "copySkipped", map[string]any{"count": count})
+}
+
+// UploadSkipped says "Ignored during the upload: {count} files or folders"
+// in the language the app shows.
+func UploadSkipped(count string) string { return In(i18n.Locale()).UploadSkipped(count) }
+
+// UploadSkipped says "Ignored during the upload: {count} files or folders"
+// in the language of msgs.
+func (msgs Messages) UploadSkipped(count string) string {
+	return Catalog.Format(msgs.locale, "uploadSkipped", map[string]any{"count": count})
+}
+
+// ShowUploadSkipped says "Show ignored items"
+// in the language the app shows.
+func ShowUploadSkipped() string { return In(i18n.Locale()).ShowUploadSkipped() }
+
+// ShowUploadSkipped says "Show ignored items"
+// in the language of msgs.
+func (msgs Messages) ShowUploadSkipped() string {
+	return Catalog.Format(msgs.locale, "showUploadSkipped", nil)
+}
+
+// HideUploadSkipped says "Hide ignored items"
+// in the language the app shows.
+func HideUploadSkipped() string { return In(i18n.Locale()).HideUploadSkipped() }
+
+// HideUploadSkipped says "Hide ignored items"
+// in the language of msgs.
+func (msgs Messages) HideUploadSkipped() string {
+	return Catalog.Format(msgs.locale, "hideUploadSkipped", nil)
 }
 
 // TransferFromHost says "From {host}: {path}"
@@ -6007,6 +6373,56 @@ func (msgs Messages) MetricsReasonParse() string {
 	return Catalog.Format(msgs.locale, "metricsReasonParse", nil)
 }
 
+// MetricsReasonTimeout says "The metrics command stopped responding."
+// in the language the app shows.
+func MetricsReasonTimeout() string { return In(i18n.Locale()).MetricsReasonTimeout() }
+
+// MetricsReasonTimeout says "The metrics command stopped responding."
+// in the language of msgs.
+func (msgs Messages) MetricsReasonTimeout() string {
+	return Catalog.Format(msgs.locale, "metricsReasonTimeout", nil)
+}
+
+// MetricsRetry says "Retry metrics"
+// in the language the app shows.
+func MetricsRetry() string { return In(i18n.Locale()).MetricsRetry() }
+
+// MetricsRetry says "Retry metrics"
+// in the language of msgs.
+func (msgs Messages) MetricsRetry() string {
+	return Catalog.Format(msgs.locale, "metricsRetry", nil)
+}
+
+// MetricsDetailServer says "Server: {reply}"
+// in the language the app shows.
+func MetricsDetailServer(reply string) string { return In(i18n.Locale()).MetricsDetailServer(reply) }
+
+// MetricsDetailServer says "Server: {reply}"
+// in the language of msgs.
+func (msgs Messages) MetricsDetailServer(reply string) string {
+	return Catalog.Format(msgs.locale, "metricsDetailServer", map[string]any{"reply": reply})
+}
+
+// MetricsDetailExit says "Exit code: {code}"
+// in the language the app shows.
+func MetricsDetailExit(code string) string { return In(i18n.Locale()).MetricsDetailExit(code) }
+
+// MetricsDetailExit says "Exit code: {code}"
+// in the language of msgs.
+func (msgs Messages) MetricsDetailExit(code string) string {
+	return Catalog.Format(msgs.locale, "metricsDetailExit", map[string]any{"code": code})
+}
+
+// MetricsDetailOutput says "Unexpected output: {line}"
+// in the language the app shows.
+func MetricsDetailOutput(line string) string { return In(i18n.Locale()).MetricsDetailOutput(line) }
+
+// MetricsDetailOutput says "Unexpected output: {line}"
+// in the language of msgs.
+func (msgs Messages) MetricsDetailOutput(line string) string {
+	return Catalog.Format(msgs.locale, "metricsDetailOutput", map[string]any{"line": line})
+}
+
 // MetricsDash says "—"
 // in the language the app shows.
 func MetricsDash() string { return In(i18n.Locale()).MetricsDash() }
@@ -6173,6 +6589,18 @@ func MetricsNoCores() string { return In(i18n.Locale()).MetricsNoCores() }
 // in the language of msgs.
 func (msgs Messages) MetricsNoCores() string {
 	return Catalog.Format(msgs.locale, "metricsNoCores", nil)
+}
+
+// MetricsCoresShown says "Showing the first {shown} of {total} cores."
+// in the language the app shows.
+func MetricsCoresShown(shown string, total string) string {
+	return In(i18n.Locale()).MetricsCoresShown(shown, total)
+}
+
+// MetricsCoresShown says "Showing the first {shown} of {total} cores."
+// in the language of msgs.
+func (msgs Messages) MetricsCoresShown(shown string, total string) string {
+	return Catalog.Format(msgs.locale, "metricsCoresShown", map[string]any{"shown": shown, "total": total})
 }
 
 // MetricsDiskTitle says "Disk"
@@ -7733,6 +8161,26 @@ func (msgs Messages) OpenDataFolder() string {
 	return Catalog.Format(msgs.locale, "openDataFolder", nil)
 }
 
+// AboutLogsFolder says "Runtime logs"
+// in the language the app shows.
+func AboutLogsFolder() string { return In(i18n.Locale()).AboutLogsFolder() }
+
+// AboutLogsFolder says "Runtime logs"
+// in the language of msgs.
+func (msgs Messages) AboutLogsFolder() string {
+	return Catalog.Format(msgs.locale, "aboutLogsFolder", nil)
+}
+
+// OpenLogsFolder says "Open Logs Folder"
+// in the language the app shows.
+func OpenLogsFolder() string { return In(i18n.Locale()).OpenLogsFolder() }
+
+// OpenLogsFolder says "Open Logs Folder"
+// in the language of msgs.
+func (msgs Messages) OpenLogsFolder() string {
+	return Catalog.Format(msgs.locale, "openLogsFolder", nil)
+}
+
 // StorageLocation says "Data location"
 // in the language the app shows.
 func StorageLocation() string { return In(i18n.Locale()).StorageLocation() }
@@ -7961,6 +8409,48 @@ func ShortcutTerminalPaste() string { return In(i18n.Locale()).ShortcutTerminalP
 // in the language of msgs.
 func (msgs Messages) ShortcutTerminalPaste() string {
 	return Catalog.Format(msgs.locale, "shortcutTerminalPaste", nil)
+}
+
+// ShortcutAcceptSuggestion says "Accept command suggestion"
+// in the language the app shows.
+func ShortcutAcceptSuggestion() string { return In(i18n.Locale()).ShortcutAcceptSuggestion() }
+
+// ShortcutAcceptSuggestion says "Accept command suggestion"
+// in the language of msgs.
+func (msgs Messages) ShortcutAcceptSuggestion() string {
+	return Catalog.Format(msgs.locale, "shortcutAcceptSuggestion", nil)
+}
+
+// ShortcutSuggestionNote says "A custom shortcut replaces the default keys. With no suggestion, the key works as usual."
+// in the language the app shows.
+func ShortcutSuggestionNote() string { return In(i18n.Locale()).ShortcutSuggestionNote() }
+
+// ShortcutSuggestionNote says "A custom shortcut replaces the default keys. With no suggestion, the key works as usual."
+// in the language of msgs.
+func (msgs Messages) ShortcutSuggestionNote() string {
+	return Catalog.Format(msgs.locale, "shortcutSuggestionNote", nil)
+}
+
+// ShortcutSuggestionKeys says "Use Tab, →, End or F1–F12, or hold Ctrl, Alt or {superKey} with a key."
+// in the language the app shows.
+func ShortcutSuggestionKeys(superKey string) string {
+	return In(i18n.Locale()).ShortcutSuggestionKeys(superKey)
+}
+
+// ShortcutSuggestionKeys says "Use Tab, →, End or F1–F12, or hold Ctrl, Alt or {superKey} with a key."
+// in the language of msgs.
+func (msgs Messages) ShortcutSuggestionKeys(superKey string) string {
+	return Catalog.Format(msgs.locale, "shortcutSuggestionKeys", map[string]any{"superKey": superKey})
+}
+
+// ShortcutOr says "or"
+// in the language the app shows.
+func ShortcutOr() string { return In(i18n.Locale()).ShortcutOr() }
+
+// ShortcutOr says "or"
+// in the language of msgs.
+func (msgs Messages) ShortcutOr() string {
+	return Catalog.Format(msgs.locale, "shortcutOr", nil)
 }
 
 // ShortcutTerminalCopyCtrlCNote says "With no selection, Ctrl+C still interrupts the shell."
@@ -8571,6 +9061,18 @@ func CpuCores(count int) string { return In(i18n.Locale()).CpuCores(count) }
 // in the language of msgs.
 func (msgs Messages) CpuCores(count int) string {
 	return Catalog.Format(msgs.locale, "cpuCores", map[string]any{"count": count})
+}
+
+// CpuCoresShown says "{shown} / {total} cores"
+// in the language the app shows.
+func CpuCoresShown(shown string, total string) string {
+	return In(i18n.Locale()).CpuCoresShown(shown, total)
+}
+
+// CpuCoresShown says "{shown} / {total} cores"
+// in the language of msgs.
+func (msgs Messages) CpuCoresShown(shown string, total string) string {
+	return Catalog.Format(msgs.locale, "cpuCoresShown", map[string]any{"shown": shown, "total": total})
 }
 
 // CpuUsage says "Average usage"
@@ -9917,6 +10419,96 @@ func (msgs Messages) DockerShell() string {
 	return Catalog.Format(msgs.locale, "dockerShell", nil)
 }
 
+// DockerFilesNoShell says "This container has no sh shell. Its files cannot be opened here."
+// in the language the app shows.
+func DockerFilesNoShell() string { return In(i18n.Locale()).DockerFilesNoShell() }
+
+// DockerFilesNoShell says "This container has no sh shell. Its files cannot be opened here."
+// in the language of msgs.
+func (msgs Messages) DockerFilesNoShell() string {
+	return Catalog.Format(msgs.locale, "dockerFilesNoShell", nil)
+}
+
+// DockerFiles says "Browse Files in Container"
+// in the language the app shows.
+func DockerFiles() string { return In(i18n.Locale()).DockerFiles() }
+
+// DockerFiles says "Browse Files in Container"
+// in the language of msgs.
+func (msgs Messages) DockerFiles() string {
+	return Catalog.Format(msgs.locale, "dockerFiles", nil)
+}
+
+// DockerFilesIn says "Files in container “{name}”"
+// in the language the app shows.
+func DockerFilesIn(name string) string { return In(i18n.Locale()).DockerFilesIn(name) }
+
+// DockerFilesIn says "Files in container “{name}”"
+// in the language of msgs.
+func (msgs Messages) DockerFilesIn(name string) string {
+	return Catalog.Format(msgs.locale, "dockerFilesIn", map[string]any{"name": name})
+}
+
+// DockerFilesStopped says "The container is not running. Start it, then refresh."
+// in the language the app shows.
+func DockerFilesStopped() string { return In(i18n.Locale()).DockerFilesStopped() }
+
+// DockerFilesStopped says "The container is not running. Start it, then refresh."
+// in the language of msgs.
+func (msgs Messages) DockerFilesStopped() string {
+	return Catalog.Format(msgs.locale, "dockerFilesStopped", nil)
+}
+
+// DockerFilesUnavailable says "The Docker daemon on this server cannot be reached, so the container's files cannot be opened."
+// in the language the app shows.
+func DockerFilesUnavailable() string { return In(i18n.Locale()).DockerFilesUnavailable() }
+
+// DockerFilesUnavailable says "The Docker daemon on this server cannot be reached, so the container's files cannot be opened."
+// in the language of msgs.
+func (msgs Messages) DockerFilesUnavailable() string {
+	return Catalog.Format(msgs.locale, "dockerFilesUnavailable", nil)
+}
+
+// DockerFilesShellEncoding says "The container shell could not decode file commands safely."
+// in the language the app shows.
+func DockerFilesShellEncoding() string { return In(i18n.Locale()).DockerFilesShellEncoding() }
+
+// DockerFilesShellEncoding says "The container shell could not decode file commands safely."
+// in the language of msgs.
+func (msgs Messages) DockerFilesShellEncoding() string {
+	return Catalog.Format(msgs.locale, "dockerFilesShellEncoding", nil)
+}
+
+// DockerArchiveCanceling says "Stopping the archive operation…"
+// in the language the app shows.
+func DockerArchiveCanceling() string { return In(i18n.Locale()).DockerArchiveCanceling() }
+
+// DockerArchiveCanceling says "Stopping the archive operation…"
+// in the language of msgs.
+func (msgs Messages) DockerArchiveCanceling() string {
+	return Catalog.Format(msgs.locale, "dockerArchiveCanceling", nil)
+}
+
+// DockerArchiveNeedsSetsid says "The container needs setsid to run archive operations."
+// in the language the app shows.
+func DockerArchiveNeedsSetsid() string { return In(i18n.Locale()).DockerArchiveNeedsSetsid() }
+
+// DockerArchiveNeedsSetsid says "The container needs setsid to run archive operations."
+// in the language of msgs.
+func (msgs Messages) DockerArchiveNeedsSetsid() string {
+	return Catalog.Format(msgs.locale, "dockerArchiveNeedsSetsid", nil)
+}
+
+// DockerArchiveUnconfirmed says "The archive process may still be running. Its output was left in place."
+// in the language the app shows.
+func DockerArchiveUnconfirmed() string { return In(i18n.Locale()).DockerArchiveUnconfirmed() }
+
+// DockerArchiveUnconfirmed says "The archive process may still be running. Its output was left in place."
+// in the language of msgs.
+func (msgs Messages) DockerArchiveUnconfirmed() string {
+	return Catalog.Format(msgs.locale, "dockerArchiveUnconfirmed", nil)
+}
+
 // DockerRemove says "Remove Container"
 // in the language the app shows.
 func DockerRemove() string { return In(i18n.Locale()).DockerRemove() }
@@ -10963,6 +11555,26 @@ func PreConnectTimeoutInvalid(max string) string {
 // in the language of msgs.
 func (msgs Messages) PreConnectTimeoutInvalid(max string) string {
 	return Catalog.Format(msgs.locale, "preConnectTimeoutInvalid", map[string]any{"max": max})
+}
+
+// ConnectTimeout says "Connect timeout (s)"
+// in the language the app shows.
+func ConnectTimeout() string { return In(i18n.Locale()).ConnectTimeout() }
+
+// ConnectTimeout says "Connect timeout (s)"
+// in the language of msgs.
+func (msgs Messages) ConnectTimeout() string {
+	return Catalog.Format(msgs.locale, "connectTimeout", nil)
+}
+
+// ConnectTimeoutInvalid says "The connect timeout must be between 1 and {max} seconds."
+// in the language the app shows.
+func ConnectTimeoutInvalid(max string) string { return In(i18n.Locale()).ConnectTimeoutInvalid(max) }
+
+// ConnectTimeoutInvalid says "The connect timeout must be between 1 and {max} seconds."
+// in the language of msgs.
+func (msgs Messages) ConnectTimeoutInvalid(max string) string {
+	return Catalog.Format(msgs.locale, "connectTimeoutInvalid", map[string]any{"max": max})
 }
 
 // StatePreConnect says "Running the pre-connect command…"
@@ -14193,6 +14805,178 @@ func (msgs Messages) AiFailureProtocol() string {
 	return Catalog.Format(msgs.locale, "aiFailureProtocol", nil)
 }
 
+// AiFailureProtocolDetail says "Provider response has an invalid protocol format: {detail}"
+// in the language the app shows.
+func AiFailureProtocolDetail(detail string) string {
+	return In(i18n.Locale()).AiFailureProtocolDetail(detail)
+}
+
+// AiFailureProtocolDetail says "Provider response has an invalid protocol format: {detail}"
+// in the language of msgs.
+func (msgs Messages) AiFailureProtocolDetail(detail string) string {
+	return Catalog.Format(msgs.locale, "aiFailureProtocolDetail", map[string]any{"detail": detail})
+}
+
+// AiProtoMissingDelta says "stream chunk has no delta"
+// in the language the app shows.
+func AiProtoMissingDelta() string { return In(i18n.Locale()).AiProtoMissingDelta() }
+
+// AiProtoMissingDelta says "stream chunk has no delta"
+// in the language of msgs.
+func (msgs Messages) AiProtoMissingDelta() string {
+	return Catalog.Format(msgs.locale, "aiProtoMissingDelta", nil)
+}
+
+// AiProtoMissingMessage says "response choice has no message"
+// in the language the app shows.
+func AiProtoMissingMessage() string { return In(i18n.Locale()).AiProtoMissingMessage() }
+
+// AiProtoMissingMessage says "response choice has no message"
+// in the language of msgs.
+func (msgs Messages) AiProtoMissingMessage() string {
+	return Catalog.Format(msgs.locale, "aiProtoMissingMessage", nil)
+}
+
+// AiProtoDataAfterCompletion says "received more data after completion"
+// in the language the app shows.
+func AiProtoDataAfterCompletion() string { return In(i18n.Locale()).AiProtoDataAfterCompletion() }
+
+// AiProtoDataAfterCompletion says "received more data after completion"
+// in the language of msgs.
+func (msgs Messages) AiProtoDataAfterCompletion() string {
+	return Catalog.Format(msgs.locale, "aiProtoDataAfterCompletion", nil)
+}
+
+// AiProtoToolsWithStop says "tool calls arrived with a stop finish reason"
+// in the language the app shows.
+func AiProtoToolsWithStop() string { return In(i18n.Locale()).AiProtoToolsWithStop() }
+
+// AiProtoToolsWithStop says "tool calls arrived with a stop finish reason"
+// in the language of msgs.
+func (msgs Messages) AiProtoToolsWithStop() string {
+	return Catalog.Format(msgs.locale, "aiProtoToolsWithStop", nil)
+}
+
+// AiProtoNoCompletedTools says "tool_calls finish reason without any tool calls"
+// in the language the app shows.
+func AiProtoNoCompletedTools() string { return In(i18n.Locale()).AiProtoNoCompletedTools() }
+
+// AiProtoNoCompletedTools says "tool_calls finish reason without any tool calls"
+// in the language of msgs.
+func (msgs Messages) AiProtoNoCompletedTools() string {
+	return Catalog.Format(msgs.locale, "aiProtoNoCompletedTools", nil)
+}
+
+// AiProtoNegativeToolIndex says "tool call index is negative"
+// in the language the app shows.
+func AiProtoNegativeToolIndex() string { return In(i18n.Locale()).AiProtoNegativeToolIndex() }
+
+// AiProtoNegativeToolIndex says "tool call index is negative"
+// in the language of msgs.
+func (msgs Messages) AiProtoNegativeToolIndex() string {
+	return Catalog.Format(msgs.locale, "aiProtoNegativeToolIndex", nil)
+}
+
+// AiProtoConflictingToolID says "conflicting tool call IDs at the same index"
+// in the language the app shows.
+func AiProtoConflictingToolID() string { return In(i18n.Locale()).AiProtoConflictingToolID() }
+
+// AiProtoConflictingToolID says "conflicting tool call IDs at the same index"
+// in the language of msgs.
+func (msgs Messages) AiProtoConflictingToolID() string {
+	return Catalog.Format(msgs.locale, "aiProtoConflictingToolID", nil)
+}
+
+// AiProtoConflictingToolName says "conflicting tool names at the same index"
+// in the language the app shows.
+func AiProtoConflictingToolName() string { return In(i18n.Locale()).AiProtoConflictingToolName() }
+
+// AiProtoConflictingToolName says "conflicting tool names at the same index"
+// in the language of msgs.
+func (msgs Messages) AiProtoConflictingToolName() string {
+	return Catalog.Format(msgs.locale, "aiProtoConflictingToolName", nil)
+}
+
+// AiProtoToolCallMissingID says "tool call is missing an ID"
+// in the language the app shows.
+func AiProtoToolCallMissingID() string { return In(i18n.Locale()).AiProtoToolCallMissingID() }
+
+// AiProtoToolCallMissingID says "tool call is missing an ID"
+// in the language of msgs.
+func (msgs Messages) AiProtoToolCallMissingID() string {
+	return Catalog.Format(msgs.locale, "aiProtoToolCallMissingID", nil)
+}
+
+// AiProtoToolCallMissingName says "tool call is missing a tool name"
+// in the language the app shows.
+func AiProtoToolCallMissingName() string { return In(i18n.Locale()).AiProtoToolCallMissingName() }
+
+// AiProtoToolCallMissingName says "tool call is missing a tool name"
+// in the language of msgs.
+func (msgs Messages) AiProtoToolCallMissingName() string {
+	return Catalog.Format(msgs.locale, "aiProtoToolCallMissingName", nil)
+}
+
+// AiProtoToolCallDuplicateID says "duplicate tool call IDs in one response"
+// in the language the app shows.
+func AiProtoToolCallDuplicateID() string { return In(i18n.Locale()).AiProtoToolCallDuplicateID() }
+
+// AiProtoToolCallDuplicateID says "duplicate tool call IDs in one response"
+// in the language of msgs.
+func (msgs Messages) AiProtoToolCallDuplicateID() string {
+	return Catalog.Format(msgs.locale, "aiProtoToolCallDuplicateID", nil)
+}
+
+// AiProtoToolCallEmptyArgs says "tool call arguments are empty"
+// in the language the app shows.
+func AiProtoToolCallEmptyArgs() string { return In(i18n.Locale()).AiProtoToolCallEmptyArgs() }
+
+// AiProtoToolCallEmptyArgs says "tool call arguments are empty"
+// in the language of msgs.
+func (msgs Messages) AiProtoToolCallEmptyArgs() string {
+	return Catalog.Format(msgs.locale, "aiProtoToolCallEmptyArgs", nil)
+}
+
+// AiProtoToolCallInvalidArgs says "tool call arguments are not a valid JSON object"
+// in the language the app shows.
+func AiProtoToolCallInvalidArgs() string { return In(i18n.Locale()).AiProtoToolCallInvalidArgs() }
+
+// AiProtoToolCallInvalidArgs says "tool call arguments are not a valid JSON object"
+// in the language of msgs.
+func (msgs Messages) AiProtoToolCallInvalidArgs() string {
+	return Catalog.Format(msgs.locale, "aiProtoToolCallInvalidArgs", nil)
+}
+
+// AiProtoBadContentBlock says "invalid or duplicate content block"
+// in the language the app shows.
+func AiProtoBadContentBlock() string { return In(i18n.Locale()).AiProtoBadContentBlock() }
+
+// AiProtoBadContentBlock says "invalid or duplicate content block"
+// in the language of msgs.
+func (msgs Messages) AiProtoBadContentBlock() string {
+	return Catalog.Format(msgs.locale, "aiProtoBadContentBlock", nil)
+}
+
+// AiProtoDeltaWithoutBlock says "received a delta for an unopened content block"
+// in the language the app shows.
+func AiProtoDeltaWithoutBlock() string { return In(i18n.Locale()).AiProtoDeltaWithoutBlock() }
+
+// AiProtoDeltaWithoutBlock says "received a delta for an unopened content block"
+// in the language of msgs.
+func (msgs Messages) AiProtoDeltaWithoutBlock() string {
+	return Catalog.Format(msgs.locale, "aiProtoDeltaWithoutBlock", nil)
+}
+
+// AiProtoCompletionWithoutResp says "completion event is missing its response object"
+// in the language the app shows.
+func AiProtoCompletionWithoutResp() string { return In(i18n.Locale()).AiProtoCompletionWithoutResp() }
+
+// AiProtoCompletionWithoutResp says "completion event is missing its response object"
+// in the language of msgs.
+func (msgs Messages) AiProtoCompletionWithoutResp() string {
+	return Catalog.Format(msgs.locale, "aiProtoCompletionWithoutResp", nil)
+}
+
 // AiFailureIncomplete says "Provider response ended before completion"
 // in the language the app shows.
 func AiFailureIncomplete() string { return In(i18n.Locale()).AiFailureIncomplete() }
@@ -15067,6 +15851,128 @@ func SnippetSendAction(name string) string { return In(i18n.Locale()).SnippetSen
 // in the language of msgs.
 func (msgs Messages) SnippetSendAction(name string) string {
 	return Catalog.Format(msgs.locale, "snippetSendAction", map[string]any{"name": name})
+}
+
+// SnippetVarsTitle says "Fill In Variables"
+// in the language the app shows.
+func SnippetVarsTitle() string { return In(i18n.Locale()).SnippetVarsTitle() }
+
+// SnippetVarsTitle says "Fill In Variables"
+// in the language of msgs.
+func (msgs Messages) SnippetVarsTitle() string {
+	return Catalog.Format(msgs.locale, "snippetVarsTitle", nil)
+}
+
+// SnippetVarsPreview says "Preview"
+// in the language the app shows.
+func SnippetVarsPreview() string { return In(i18n.Locale()).SnippetVarsPreview() }
+
+// SnippetVarsPreview says "Preview"
+// in the language of msgs.
+func (msgs Messages) SnippetVarsPreview() string {
+	return Catalog.Format(msgs.locale, "snippetVarsPreview", nil)
+}
+
+// SnippetVarRequired says "Required"
+// in the language the app shows.
+func SnippetVarRequired() string { return In(i18n.Locale()).SnippetVarRequired() }
+
+// SnippetVarRequired says "Required"
+// in the language of msgs.
+func (msgs Messages) SnippetVarRequired() string {
+	return Catalog.Format(msgs.locale, "snippetVarRequired", nil)
+}
+
+// SnippetVarInvalid says "{name} can't contain line breaks or control characters"
+// in the language the app shows.
+func SnippetVarInvalid(name string) string { return In(i18n.Locale()).SnippetVarInvalid(name) }
+
+// SnippetVarInvalid says "{name} can't contain line breaks or control characters"
+// in the language of msgs.
+func (msgs Messages) SnippetVarInvalid(name string) string {
+	return Catalog.Format(msgs.locale, "snippetVarInvalid", map[string]any{"name": name})
+}
+
+// SnippetVarsFound says "Variables: {names}"
+// in the language the app shows.
+func SnippetVarsFound(names string) string { return In(i18n.Locale()).SnippetVarsFound(names) }
+
+// SnippetVarsFound says "Variables: {names}"
+// in the language of msgs.
+func (msgs Messages) SnippetVarsFound(names string) string {
+	return Catalog.Format(msgs.locale, "snippetVarsFound", map[string]any{"names": names})
+}
+
+// SnippetVarsHint says "{required} asks for a value each time it's sent, {optional} comes with a default and {escape} types the braces as the…"
+// in the language the app shows.
+func SnippetVarsHint(required string, optional string, escape string) string {
+	return In(i18n.Locale()).SnippetVarsHint(required, optional, escape)
+}
+
+// SnippetVarsHint says "{required} asks for a value each time it's sent, {optional} comes with a default and {escape} types the braces as the…"
+// in the language of msgs.
+func (msgs Messages) SnippetVarsHint(required string, optional string, escape string) string {
+	return Catalog.Format(msgs.locale, "snippetVarsHint", map[string]any{"required": required, "optional": optional, "escape": escape})
+}
+
+// SnippetVarsAdd says "Add"
+// in the language the app shows.
+func SnippetVarsAdd() string { return In(i18n.Locale()).SnippetVarsAdd() }
+
+// SnippetVarsAdd says "Add"
+// in the language of msgs.
+func (msgs Messages) SnippetVarsAdd() string {
+	return Catalog.Format(msgs.locale, "snippetVarsAdd", nil)
+}
+
+// SnippetMoveUp says "Move Up"
+// in the language the app shows.
+func SnippetMoveUp() string { return In(i18n.Locale()).SnippetMoveUp() }
+
+// SnippetMoveUp says "Move Up"
+// in the language of msgs.
+func (msgs Messages) SnippetMoveUp() string {
+	return Catalog.Format(msgs.locale, "snippetMoveUp", nil)
+}
+
+// SnippetMoveDown says "Move Down"
+// in the language the app shows.
+func SnippetMoveDown() string { return In(i18n.Locale()).SnippetMoveDown() }
+
+// SnippetMoveDown says "Move Down"
+// in the language of msgs.
+func (msgs Messages) SnippetMoveDown() string {
+	return Catalog.Format(msgs.locale, "snippetMoveDown", nil)
+}
+
+// SnippetGroupMoveUp says "Move Group Up"
+// in the language the app shows.
+func SnippetGroupMoveUp() string { return In(i18n.Locale()).SnippetGroupMoveUp() }
+
+// SnippetGroupMoveUp says "Move Group Up"
+// in the language of msgs.
+func (msgs Messages) SnippetGroupMoveUp() string {
+	return Catalog.Format(msgs.locale, "snippetGroupMoveUp", nil)
+}
+
+// SnippetGroupMoveDown says "Move Group Down"
+// in the language the app shows.
+func SnippetGroupMoveDown() string { return In(i18n.Locale()).SnippetGroupMoveDown() }
+
+// SnippetGroupMoveDown says "Move Group Down"
+// in the language of msgs.
+func (msgs Messages) SnippetGroupMoveDown() string {
+	return Catalog.Format(msgs.locale, "snippetGroupMoveDown", nil)
+}
+
+// SnippetMoveFailed says "Couldn't move: {reason}"
+// in the language the app shows.
+func SnippetMoveFailed(reason string) string { return In(i18n.Locale()).SnippetMoveFailed(reason) }
+
+// SnippetMoveFailed says "Couldn't move: {reason}"
+// in the language of msgs.
+func (msgs Messages) SnippetMoveFailed(reason string) string {
+	return Catalog.Format(msgs.locale, "snippetMoveFailed", map[string]any{"reason": reason})
 }
 
 // AiFormat says "API format"
@@ -15957,6 +16863,16 @@ func AiToolFailed() string { return In(i18n.Locale()).AiToolFailed() }
 // in the language of msgs.
 func (msgs Messages) AiToolFailed() string {
 	return Catalog.Format(msgs.locale, "aiToolFailed", nil)
+}
+
+// AiToolFailureNoDetail says "No failure details were returned."
+// in the language the app shows.
+func AiToolFailureNoDetail() string { return In(i18n.Locale()).AiToolFailureNoDetail() }
+
+// AiToolFailureNoDetail says "No failure details were returned."
+// in the language of msgs.
+func (msgs Messages) AiToolFailureNoDetail() string {
+	return Catalog.Format(msgs.locale, "aiToolFailureNoDetail", nil)
 }
 
 // AiReviewDeclined says "The review model declined to judge this action"
@@ -18201,11 +19117,11 @@ func (msgs Messages) ErrSerialSettings(device string) string {
 	return Catalog.Format(msgs.locale, "errSerialSettings", map[string]any{"device": device})
 }
 
-// MonitorStream says "Metrics need SSH. This pane is a Telnet or serial terminal."
+// MonitorStream says "Metrics need SSH. This pane is a Telnet, serial or ADB terminal."
 // in the language the app shows.
 func MonitorStream() string { return In(i18n.Locale()).MonitorStream() }
 
-// MonitorStream says "Metrics need SSH. This pane is a Telnet or serial terminal."
+// MonitorStream says "Metrics need SSH. This pane is a Telnet, serial or ADB terminal."
 // in the language of msgs.
 func (msgs Messages) MonitorStream() string {
 	return Catalog.Format(msgs.locale, "monitorStream", nil)
@@ -18281,6 +19197,158 @@ func (msgs Messages) ProtocolRdp() string {
 	return Catalog.Format(msgs.locale, "protocolRdp", nil)
 }
 
+// ProtocolAdb says "ADB"
+// in the language the app shows.
+func ProtocolAdb() string { return In(i18n.Locale()).ProtocolAdb() }
+
+// ProtocolAdb says "ADB"
+// in the language of msgs.
+func (msgs Messages) ProtocolAdb() string {
+	return Catalog.Format(msgs.locale, "protocolAdb", nil)
+}
+
+// AdbHostHint says "An Android device's shell, through this computer's adb. Install Android SDK Platform-Tools first; files, metrics and …"
+// in the language the app shows.
+func AdbHostHint() string { return In(i18n.Locale()).AdbHostHint() }
+
+// AdbHostHint says "An Android device's shell, through this computer's adb. Install Android SDK Platform-Tools first; files, metrics and …"
+// in the language of msgs.
+func (msgs Messages) AdbHostHint() string {
+	return Catalog.Format(msgs.locale, "adbHostHint", nil)
+}
+
+// FieldAdbDevice says "Device"
+// in the language the app shows.
+func FieldAdbDevice() string { return In(i18n.Locale()).FieldAdbDevice() }
+
+// FieldAdbDevice says "Device"
+// in the language of msgs.
+func (msgs Messages) FieldAdbDevice() string {
+	return Catalog.Format(msgs.locale, "fieldAdbDevice", nil)
+}
+
+// AdbDeviceHint says "A USB device's serial number, or IP:port for wireless debugging. On Android 11 and later, pair the device once with a…"
+// in the language the app shows.
+func AdbDeviceHint() string { return In(i18n.Locale()).AdbDeviceHint() }
+
+// AdbDeviceHint says "A USB device's serial number, or IP:port for wireless debugging. On Android 11 and later, pair the device once with a…"
+// in the language of msgs.
+func (msgs Messages) AdbDeviceHint() string {
+	return Catalog.Format(msgs.locale, "adbDeviceHint", nil)
+}
+
+// RefreshAdbDevices says "Refresh devices"
+// in the language the app shows.
+func RefreshAdbDevices() string { return In(i18n.Locale()).RefreshAdbDevices() }
+
+// RefreshAdbDevices says "Refresh devices"
+// in the language of msgs.
+func (msgs Messages) RefreshAdbDevices() string {
+	return Catalog.Format(msgs.locale, "refreshAdbDevices", nil)
+}
+
+// AdbSearching says "Looking for devices…"
+// in the language the app shows.
+func AdbSearching() string { return In(i18n.Locale()).AdbSearching() }
+
+// AdbSearching says "Looking for devices…"
+// in the language of msgs.
+func (msgs Messages) AdbSearching() string {
+	return Catalog.Format(msgs.locale, "adbSearching", nil)
+}
+
+// NoAdbDevices says "No devices found. Connect one with USB debugging on, or type its address."
+// in the language the app shows.
+func NoAdbDevices() string { return In(i18n.Locale()).NoAdbDevices() }
+
+// NoAdbDevices says "No devices found. Connect one with USB debugging on, or type its address."
+// in the language of msgs.
+func (msgs Messages) NoAdbDevices() string {
+	return Catalog.Format(msgs.locale, "noAdbDevices", nil)
+}
+
+// AdbStateUnauthorized says "not authorized"
+// in the language the app shows.
+func AdbStateUnauthorized() string { return In(i18n.Locale()).AdbStateUnauthorized() }
+
+// AdbStateUnauthorized says "not authorized"
+// in the language of msgs.
+func (msgs Messages) AdbStateUnauthorized() string {
+	return Catalog.Format(msgs.locale, "adbStateUnauthorized", nil)
+}
+
+// AdbStateUnavailable says "unavailable"
+// in the language the app shows.
+func AdbStateUnavailable() string { return In(i18n.Locale()).AdbStateUnavailable() }
+
+// AdbStateUnavailable says "unavailable"
+// in the language of msgs.
+func (msgs Messages) AdbStateUnavailable() string {
+	return Catalog.Format(msgs.locale, "adbStateUnavailable", nil)
+}
+
+// ErrAdbMissing says "adb wasn’t found. Install Android SDK Platform-Tools and add adb to your PATH."
+// in the language the app shows.
+func ErrAdbMissing() string { return In(i18n.Locale()).ErrAdbMissing() }
+
+// ErrAdbMissing says "adb wasn’t found. Install Android SDK Platform-Tools and add adb to your PATH."
+// in the language of msgs.
+func (msgs Messages) ErrAdbMissing() string {
+	return Catalog.Format(msgs.locale, "errAdbMissing", nil)
+}
+
+// ErrAdbServer says "The adb server couldn’t be started. Run adb start-server in a terminal to see why."
+// in the language the app shows.
+func ErrAdbServer() string { return In(i18n.Locale()).ErrAdbServer() }
+
+// ErrAdbServer says "The adb server couldn’t be started. Run adb start-server in a terminal to see why."
+// in the language of msgs.
+func (msgs Messages) ErrAdbServer() string {
+	return Catalog.Format(msgs.locale, "errAdbServer", nil)
+}
+
+// ErrAdbNoDevice says "{device} isn’t connected. Check the cable and that USB debugging is on, or for wireless debugging that the address …"
+// in the language the app shows.
+func ErrAdbNoDevice(device string) string { return In(i18n.Locale()).ErrAdbNoDevice(device) }
+
+// ErrAdbNoDevice says "{device} isn’t connected. Check the cable and that USB debugging is on, or for wireless debugging that the address …"
+// in the language of msgs.
+func (msgs Messages) ErrAdbNoDevice(device string) string {
+	return Catalog.Format(msgs.locale, "errAdbNoDevice", map[string]any{"device": device})
+}
+
+// ErrAdbUnauthorized says "{device} hasn’t allowed debugging from this computer. Unlock it and tap Allow, then try again."
+// in the language the app shows.
+func ErrAdbUnauthorized(device string) string { return In(i18n.Locale()).ErrAdbUnauthorized(device) }
+
+// ErrAdbUnauthorized says "{device} hasn’t allowed debugging from this computer. Unlock it and tap Allow, then try again."
+// in the language of msgs.
+func (msgs Messages) ErrAdbUnauthorized(device string) string {
+	return Catalog.Format(msgs.locale, "errAdbUnauthorized", map[string]any{"device": device})
+}
+
+// ErrAdbOffline says "{device} is offline. Reconnect it and try again."
+// in the language the app shows.
+func ErrAdbOffline(device string) string { return In(i18n.Locale()).ErrAdbOffline(device) }
+
+// ErrAdbOffline says "{device} is offline. Reconnect it and try again."
+// in the language of msgs.
+func (msgs Messages) ErrAdbOffline(device string) string {
+	return Catalog.Format(msgs.locale, "errAdbOffline", map[string]any{"device": device})
+}
+
+// ErrAdbConnect says "Couldn’t connect to {device}: {detail}. On Android 11 and later, pair it first with adb pair."
+// in the language the app shows.
+func ErrAdbConnect(device string, detail string) string {
+	return In(i18n.Locale()).ErrAdbConnect(device, detail)
+}
+
+// ErrAdbConnect says "Couldn’t connect to {device}: {detail}. On Android 11 and later, pair it first with adb pair."
+// in the language of msgs.
+func (msgs Messages) ErrAdbConnect(device string, detail string) string {
+	return Catalog.Format(msgs.locale, "errAdbConnect", map[string]any{"device": device, "detail": detail})
+}
+
 // RemoteDesktop says "Remote Desktop"
 // in the language the app shows.
 func RemoteDesktop() string { return In(i18n.Locale()).RemoteDesktop() }
@@ -18349,6 +19417,16 @@ func RdpSecurityHint() string { return In(i18n.Locale()).RdpSecurityHint() }
 // in the language of msgs.
 func (msgs Messages) RdpSecurityHint() string {
 	return Catalog.Format(msgs.locale, "rdpSecurityHint", nil)
+}
+
+// RdpSecurityStandardHint says "Standard RDP Security uses legacy encryption without TLS or NLA. Use it only when the server does not allow TLS or NLA."
+// in the language the app shows.
+func RdpSecurityStandardHint() string { return In(i18n.Locale()).RdpSecurityStandardHint() }
+
+// RdpSecurityStandardHint says "Standard RDP Security uses legacy encryption without TLS or NLA. Use it only when the server does not allow TLS or NLA."
+// in the language of msgs.
+func (msgs Messages) RdpSecurityStandardHint() string {
+	return Catalog.Format(msgs.locale, "rdpSecurityStandardHint", nil)
 }
 
 // FieldRdpResolution says "Resolution"
@@ -18451,11 +19529,11 @@ func (msgs Messages) RdpAdminSessionHint() string {
 	return Catalog.Format(msgs.locale, "rdpAdminSessionHint", nil)
 }
 
-// RdpManualLoginHint says "You sign in on the server's sign-in screen. Requires TLS security: Network Level Authentication needs a password here."
+// RdpManualLoginHint says "You sign in on the server's sign-in screen. Requires TLS or RDP security: Network Level Authentication needs a passwo…"
 // in the language the app shows.
 func RdpManualLoginHint() string { return In(i18n.Locale()).RdpManualLoginHint() }
 
-// RdpManualLoginHint says "You sign in on the server's sign-in screen. Requires TLS security: Network Level Authentication needs a password here."
+// RdpManualLoginHint says "You sign in on the server's sign-in screen. Requires TLS or RDP security: Network Level Authentication needs a passwo…"
 // in the language of msgs.
 func (msgs Messages) RdpManualLoginHint() string {
 	return Catalog.Format(msgs.locale, "rdpManualLoginHint", nil)
@@ -18711,6 +19789,36 @@ func (msgs Messages) RdpSecurityFailed() string {
 	return Catalog.Format(msgs.locale, "rdpSecurityFailed", nil)
 }
 
+// RdpStandardRequired says "The server permits only Standard RDP Security. Choose RDP in the host's security settings, or enable TLS or NLA on th…"
+// in the language the app shows.
+func RdpStandardRequired() string { return In(i18n.Locale()).RdpStandardRequired() }
+
+// RdpStandardRequired says "The server permits only Standard RDP Security. Choose RDP in the host's security settings, or enable TLS or NLA on th…"
+// in the language of msgs.
+func (msgs Messages) RdpStandardRequired() string {
+	return Catalog.Format(msgs.locale, "rdpStandardRequired", nil)
+}
+
+// RdpNlaRequired says "The server requires Network Level Authentication (NLA). Choose Automatic or NLA in the host's security settings."
+// in the language the app shows.
+func RdpNlaRequired() string { return In(i18n.Locale()).RdpNlaRequired() }
+
+// RdpNlaRequired says "The server requires Network Level Authentication (NLA). Choose Automatic or NLA in the host's security settings."
+// in the language of msgs.
+func (msgs Messages) RdpNlaRequired() string {
+	return Catalog.Format(msgs.locale, "rdpNlaRequired", nil)
+}
+
+// RdpServerNoCert says "The server has no TLS certificate configured for RDP. Configure a certificate on the server, or choose RDP security."
+// in the language the app shows.
+func RdpServerNoCert() string { return In(i18n.Locale()).RdpServerNoCert() }
+
+// RdpServerNoCert says "The server has no TLS certificate configured for RDP. Configure a certificate on the server, or choose RDP security."
+// in the language of msgs.
+func (msgs Messages) RdpServerNoCert() string {
+	return Catalog.Format(msgs.locale, "rdpServerNoCert", nil)
+}
+
 // RdpLicenseFailed says "The server could not grant a remote desktop license."
 // in the language the app shows.
 func RdpLicenseFailed() string { return In(i18n.Locale()).RdpLicenseFailed() }
@@ -18859,6 +19967,16 @@ func FieldBaud() string { return In(i18n.Locale()).FieldBaud() }
 // in the language of msgs.
 func (msgs Messages) FieldBaud() string {
 	return Catalog.Format(msgs.locale, "fieldBaud", nil)
+}
+
+// BaudInvalid says "The baud rate must be a whole number from 1 to {max}."
+// in the language the app shows.
+func BaudInvalid(max string) string { return In(i18n.Locale()).BaudInvalid(max) }
+
+// BaudInvalid says "The baud rate must be a whole number from 1 to {max}."
+// in the language of msgs.
+func (msgs Messages) BaudInvalid(max string) string {
+	return Catalog.Format(msgs.locale, "baudInvalid", map[string]any{"max": max})
 }
 
 // FieldDataBits says "Data bits"
@@ -19061,21 +20179,21 @@ func (msgs Messages) CredentialKeepPassword() string {
 	return Catalog.Format(msgs.locale, "credentialKeepPassword", nil)
 }
 
-// QuickStreamHint says "Also telnet://host:23 or serial://COM3?baud=9600"
+// QuickStreamHint says "Also telnet://host:23, serial://COM3?baud=9600 or adb://SERIAL"
 // in the language the app shows.
 func QuickStreamHint() string { return In(i18n.Locale()).QuickStreamHint() }
 
-// QuickStreamHint says "Also telnet://host:23 or serial://COM3?baud=9600"
+// QuickStreamHint says "Also telnet://host:23, serial://COM3?baud=9600 or adb://SERIAL"
 // in the language of msgs.
 func (msgs Messages) QuickStreamHint() string {
 	return Catalog.Format(msgs.locale, "quickStreamHint", nil)
 }
 
-// QuickStreamInvalid says "Type telnet://[user@]host[:port], or serial://DEVICE with baud, data, parity and stop settings."
+// QuickStreamInvalid says "Type telnet://[user@]host[:port], serial://DEVICE with baud, data, parity and stop settings, or adb://SERIAL or adb:/…"
 // in the language the app shows.
 func QuickStreamInvalid() string { return In(i18n.Locale()).QuickStreamInvalid() }
 
-// QuickStreamInvalid says "Type telnet://[user@]host[:port], or serial://DEVICE with baud, data, parity and stop settings."
+// QuickStreamInvalid says "Type telnet://[user@]host[:port], serial://DEVICE with baud, data, parity and stop settings, or adb://SERIAL or adb:/…"
 // in the language of msgs.
 func (msgs Messages) QuickStreamInvalid() string {
 	return Catalog.Format(msgs.locale, "quickStreamInvalid", nil)
@@ -20245,11 +21363,11 @@ func (msgs Messages) HistoryNoSession() string {
 	return Catalog.Format(msgs.locale, "historyNoSession", nil)
 }
 
-// HistoryStream says "Command history needs SSH or a local shell. This pane is a Telnet or serial terminal."
+// HistoryStream says "Command history needs SSH or a local shell. This pane is a Telnet, serial or ADB terminal."
 // in the language the app shows.
 func HistoryStream() string { return In(i18n.Locale()).HistoryStream() }
 
-// HistoryStream says "Command history needs SSH or a local shell. This pane is a Telnet or serial terminal."
+// HistoryStream says "Command history needs SSH or a local shell. This pane is a Telnet, serial or ADB terminal."
 // in the language of msgs.
 func (msgs Messages) HistoryStream() string {
 	return Catalog.Format(msgs.locale, "historyStream", nil)
@@ -20737,24 +21855,234 @@ func (msgs Messages) TermXferSection() string {
 	return Catalog.Format(msgs.locale, "termXferSection", nil)
 }
 
-// TermXferSetting says "rz/sz and trz/tsz"
+// TermXferZmodem says "ZMODEM (rz / sz)"
 // in the language the app shows.
-func TermXferSetting() string { return In(i18n.Locale()).TermXferSetting() }
+func TermXferZmodem() string { return In(i18n.Locale()).TermXferZmodem() }
 
-// TermXferSetting says "rz/sz and trz/tsz"
+// TermXferZmodem says "ZMODEM (rz / sz)"
 // in the language of msgs.
-func (msgs Messages) TermXferSetting() string {
-	return Catalog.Format(msgs.locale, "termXferSetting", nil)
+func (msgs Messages) TermXferZmodem() string {
+	return Catalog.Format(msgs.locale, "termXferZmodem", nil)
 }
 
-// TermXferSettingNote says "Lets a terminal take the ZMODEM (rz, sz) and trzsz (trz, tsz) transfers its shell starts. Each is confirmed first."
+// TermXferZmodemNote says "Lets a terminal take ZMODEM transfers its shell starts (uploads choose files; downloads ask or save to the default fo…"
 // in the language the app shows.
-func TermXferSettingNote() string { return In(i18n.Locale()).TermXferSettingNote() }
+func TermXferZmodemNote() string { return In(i18n.Locale()).TermXferZmodemNote() }
 
-// TermXferSettingNote says "Lets a terminal take the ZMODEM (rz, sz) and trzsz (trz, tsz) transfers its shell starts. Each is confirmed first."
+// TermXferZmodemNote says "Lets a terminal take ZMODEM transfers its shell starts (uploads choose files; downloads ask or save to the default fo…"
 // in the language of msgs.
-func (msgs Messages) TermXferSettingNote() string {
-	return Catalog.Format(msgs.locale, "termXferSettingNote", nil)
+func (msgs Messages) TermXferZmodemNote() string {
+	return Catalog.Format(msgs.locale, "termXferZmodemNote", nil)
+}
+
+// TermXferTrzsz says "trzsz (trz / tsz)"
+// in the language the app shows.
+func TermXferTrzsz() string { return In(i18n.Locale()).TermXferTrzsz() }
+
+// TermXferTrzsz says "trzsz (trz / tsz)"
+// in the language of msgs.
+func (msgs Messages) TermXferTrzsz() string {
+	return Catalog.Format(msgs.locale, "termXferTrzsz", nil)
+}
+
+// TermXferTrzszNote says "Lets a terminal take trzsz transfers its shell starts (uploads choose files; downloads ask or save to the default fol…"
+// in the language the app shows.
+func TermXferTrzszNote() string { return In(i18n.Locale()).TermXferTrzszNote() }
+
+// TermXferTrzszNote says "Lets a terminal take trzsz transfers its shell starts (uploads choose files; downloads ask or save to the default fol…"
+// in the language of msgs.
+func (msgs Messages) TermXferTrzszNote() string {
+	return Catalog.Format(msgs.locale, "termXferTrzszNote", nil)
+}
+
+// TermXferRzArgs says "rz upload flags"
+// in the language the app shows.
+func TermXferRzArgs() string { return In(i18n.Locale()).TermXferRzArgs() }
+
+// TermXferRzArgs says "rz upload flags"
+// in the language of msgs.
+func (msgs Messages) TermXferRzArgs() string {
+	return Catalog.Format(msgs.locale, "termXferRzArgs", nil)
+}
+
+// TermXferRzArgsNote says "Flags passed to rz when files are dropped, such as -E, -Ebe or -y. Clear to run plain rz."
+// in the language the app shows.
+func TermXferRzArgsNote() string { return In(i18n.Locale()).TermXferRzArgsNote() }
+
+// TermXferRzArgsNote says "Flags passed to rz when files are dropped, such as -E, -Ebe or -y. Clear to run plain rz."
+// in the language of msgs.
+func (msgs Messages) TermXferRzArgsNote() string {
+	return Catalog.Format(msgs.locale, "termXferRzArgsNote", nil)
+}
+
+// TermXferRzArgsPlaceholder says "e.g. -Ebe"
+// in the language the app shows.
+func TermXferRzArgsPlaceholder() string { return In(i18n.Locale()).TermXferRzArgsPlaceholder() }
+
+// TermXferRzArgsPlaceholder says "e.g. -Ebe"
+// in the language of msgs.
+func (msgs Messages) TermXferRzArgsPlaceholder() string {
+	return Catalog.Format(msgs.locale, "termXferRzArgsPlaceholder", nil)
+}
+
+// TermXferRzArgsReset says "Restore Default rz Flags"
+// in the language the app shows.
+func TermXferRzArgsReset() string { return In(i18n.Locale()).TermXferRzArgsReset() }
+
+// TermXferRzArgsReset says "Restore Default rz Flags"
+// in the language of msgs.
+func (msgs Messages) TermXferRzArgsReset() string {
+	return Catalog.Format(msgs.locale, "termXferRzArgsReset", nil)
+}
+
+// TermXferTrzArgs says "trz upload flags"
+// in the language the app shows.
+func TermXferTrzArgs() string { return In(i18n.Locale()).TermXferTrzArgs() }
+
+// TermXferTrzArgs says "trz upload flags"
+// in the language of msgs.
+func (msgs Messages) TermXferTrzArgs() string {
+	return Catalog.Format(msgs.locale, "termXferTrzArgs", nil)
+}
+
+// TermXferTrzArgsNote says "Flags passed to trz when files are dropped, such as -y or -b. Folders add -d automatically."
+// in the language the app shows.
+func TermXferTrzArgsNote() string { return In(i18n.Locale()).TermXferTrzArgsNote() }
+
+// TermXferTrzArgsNote says "Flags passed to trz when files are dropped, such as -y or -b. Folders add -d automatically."
+// in the language of msgs.
+func (msgs Messages) TermXferTrzArgsNote() string {
+	return Catalog.Format(msgs.locale, "termXferTrzArgsNote", nil)
+}
+
+// TermXferTrzArgsPlaceholder says "Optional, e.g. -y"
+// in the language the app shows.
+func TermXferTrzArgsPlaceholder() string { return In(i18n.Locale()).TermXferTrzArgsPlaceholder() }
+
+// TermXferTrzArgsPlaceholder says "Optional, e.g. -y"
+// in the language of msgs.
+func (msgs Messages) TermXferTrzArgsPlaceholder() string {
+	return Catalog.Format(msgs.locale, "termXferTrzArgsPlaceholder", nil)
+}
+
+// TermXferTrzArgsReset says "Clear trz Flags"
+// in the language the app shows.
+func TermXferTrzArgsReset() string { return In(i18n.Locale()).TermXferTrzArgsReset() }
+
+// TermXferTrzArgsReset says "Clear trz Flags"
+// in the language of msgs.
+func (msgs Messages) TermXferTrzArgsReset() string {
+	return Catalog.Format(msgs.locale, "termXferTrzArgsReset", nil)
+}
+
+// TermXferArgsInvalid says "Only safe command flags are allowed, without shell operators or control characters"
+// in the language the app shows.
+func TermXferArgsInvalid() string { return In(i18n.Locale()).TermXferArgsInvalid() }
+
+// TermXferArgsInvalid says "Only safe command flags are allowed, without shell operators or control characters"
+// in the language of msgs.
+func (msgs Messages) TermXferArgsInvalid() string {
+	return Catalog.Format(msgs.locale, "termXferArgsInvalid", nil)
+}
+
+// TermXferDropProtocol says "Files dropped on terminal"
+// in the language the app shows.
+func TermXferDropProtocol() string { return In(i18n.Locale()).TermXferDropProtocol() }
+
+// TermXferDropProtocol says "Files dropped on terminal"
+// in the language of msgs.
+func (msgs Messages) TermXferDropProtocol() string {
+	return Catalog.Format(msgs.locale, "termXferDropProtocol", nil)
+}
+
+// TermXferDropProtocolNote says "Choose whether dropping files asks first or sends right away with rz or trz. Full-screen programs still ask."
+// in the language the app shows.
+func TermXferDropProtocolNote() string { return In(i18n.Locale()).TermXferDropProtocolNote() }
+
+// TermXferDropProtocolNote says "Choose whether dropping files asks first or sends right away with rz or trz. Full-screen programs still ask."
+// in the language of msgs.
+func (msgs Messages) TermXferDropProtocolNote() string {
+	return Catalog.Format(msgs.locale, "termXferDropProtocolNote", nil)
+}
+
+// TermXferDropAsk says "Ask every time"
+// in the language the app shows.
+func TermXferDropAsk() string { return In(i18n.Locale()).TermXferDropAsk() }
+
+// TermXferDropAsk says "Ask every time"
+// in the language of msgs.
+func (msgs Messages) TermXferDropAsk() string {
+	return Catalog.Format(msgs.locale, "termXferDropAsk", nil)
+}
+
+// TermXferDropProtoRz says "ZMODEM (rz)"
+// in the language the app shows.
+func TermXferDropProtoRz() string { return In(i18n.Locale()).TermXferDropProtoRz() }
+
+// TermXferDropProtoRz says "ZMODEM (rz)"
+// in the language of msgs.
+func (msgs Messages) TermXferDropProtoRz() string {
+	return Catalog.Format(msgs.locale, "termXferDropProtoRz", nil)
+}
+
+// TermXferDropProtoTrz says "trzsz (trz)"
+// in the language the app shows.
+func TermXferDropProtoTrz() string { return In(i18n.Locale()).TermXferDropProtoTrz() }
+
+// TermXferDropProtoTrz says "trzsz (trz)"
+// in the language of msgs.
+func (msgs Messages) TermXferDropProtoTrz() string {
+	return Catalog.Format(msgs.locale, "termXferDropProtoTrz", nil)
+}
+
+// TermXferDownloadFolder says "Terminal download folder"
+// in the language the app shows.
+func TermXferDownloadFolder() string { return In(i18n.Locale()).TermXferDownloadFolder() }
+
+// TermXferDownloadFolder says "Terminal download folder"
+// in the language of msgs.
+func (msgs Messages) TermXferDownloadFolder() string {
+	return Catalog.Format(msgs.locale, "termXferDownloadFolder", nil)
+}
+
+// TermXferDownloadFolderNote says "Default folder for files received with sz or tsz. Follows Files › Default download folder when unset. Use default s…"
+// in the language the app shows.
+func TermXferDownloadFolderNote() string { return In(i18n.Locale()).TermXferDownloadFolderNote() }
+
+// TermXferDownloadFolderNote says "Default folder for files received with sz or tsz. Follows Files › Default download folder when unset. Use default s…"
+// in the language of msgs.
+func (msgs Messages) TermXferDownloadFolderNote() string {
+	return Catalog.Format(msgs.locale, "termXferDownloadFolderNote", nil)
+}
+
+// TermXferDownloadUseDefault says "Use default"
+// in the language the app shows.
+func TermXferDownloadUseDefault() string { return In(i18n.Locale()).TermXferDownloadUseDefault() }
+
+// TermXferDownloadUseDefault says "Use default"
+// in the language of msgs.
+func (msgs Messages) TermXferDownloadUseDefault() string {
+	return Catalog.Format(msgs.locale, "termXferDownloadUseDefault", nil)
+}
+
+// TermXferChangeDownloadFolder says "Change Terminal Download Folder"
+// in the language the app shows.
+func TermXferChangeDownloadFolder() string { return In(i18n.Locale()).TermXferChangeDownloadFolder() }
+
+// TermXferChangeDownloadFolder says "Change Terminal Download Folder"
+// in the language of msgs.
+func (msgs Messages) TermXferChangeDownloadFolder() string {
+	return Catalog.Format(msgs.locale, "termXferChangeDownloadFolder", nil)
+}
+
+// TermXferResetDownloadFolder says "Follow Default Download Folder"
+// in the language the app shows.
+func TermXferResetDownloadFolder() string { return In(i18n.Locale()).TermXferResetDownloadFolder() }
+
+// TermXferResetDownloadFolder says "Follow Default Download Folder"
+// in the language of msgs.
+func (msgs Messages) TermXferResetDownloadFolder() string {
+	return Catalog.Format(msgs.locale, "termXferResetDownloadFolder", nil)
 }
 
 // TermXferHost says "Take rz/sz and trz/tsz transfers"
@@ -20767,11 +22095,11 @@ func (msgs Messages) TermXferHost() string {
 	return Catalog.Format(msgs.locale, "termXferHost", nil)
 }
 
-// TermXferHostHint says "Files the server sends with sz or tsz are saved on this computer once you agree; rz and trz receive the files you cho…"
+// TermXferHostHint says "Files the server sends with sz or tsz are saved on this computer, after asking or straight to the default folder as s…"
 // in the language the app shows.
 func TermXferHostHint() string { return In(i18n.Locale()).TermXferHostHint() }
 
-// TermXferHostHint says "Files the server sends with sz or tsz are saved on this computer once you agree; rz and trz receive the files you cho…"
+// TermXferHostHint says "Files the server sends with sz or tsz are saved on this computer, after asking or straight to the default folder as s…"
 // in the language of msgs.
 func (msgs Messages) TermXferHostHint() string {
 	return Catalog.Format(msgs.locale, "termXferHostHint", nil)
@@ -20861,14 +22189,24 @@ func (msgs Messages) TermXferChooseFiles() string {
 	return Catalog.Format(msgs.locale, "termXferChooseFiles", nil)
 }
 
-// TermXferSaveDownloads says "Save to Download Folder"
+// TermXferSaveDownloads says "Save to Default Folder"
 // in the language the app shows.
 func TermXferSaveDownloads() string { return In(i18n.Locale()).TermXferSaveDownloads() }
 
-// TermXferSaveDownloads says "Save to Download Folder"
+// TermXferSaveDownloads says "Save to Default Folder"
 // in the language of msgs.
 func (msgs Messages) TermXferSaveDownloads() string {
 	return Catalog.Format(msgs.locale, "termXferSaveDownloads", nil)
+}
+
+// TermXferSavePath says "Default folder: {dir}"
+// in the language the app shows.
+func TermXferSavePath(dir string) string { return In(i18n.Locale()).TermXferSavePath(dir) }
+
+// TermXferSavePath says "Default folder: {dir}"
+// in the language of msgs.
+func (msgs Messages) TermXferSavePath(dir string) string {
+	return Catalog.Format(msgs.locale, "termXferSavePath", map[string]any{"dir": dir})
 }
 
 // TermXferWaiting says "Waiting for {protocol}…"
@@ -21031,6 +22369,36 @@ func (msgs Messages) TermXferDropDirs() string {
 	return Catalog.Format(msgs.locale, "termXferDropDirs", nil)
 }
 
+// TermXferDropDirsNoTrz says "ZMODEM does not support folders. Enable trzsz in Settings › Terminal or use the Files pane"
+// in the language the app shows.
+func TermXferDropDirsNoTrz() string { return In(i18n.Locale()).TermXferDropDirsNoTrz() }
+
+// TermXferDropDirsNoTrz says "ZMODEM does not support folders. Enable trzsz in Settings › Terminal or use the Files pane"
+// in the language of msgs.
+func (msgs Messages) TermXferDropDirsNoTrz() string {
+	return Catalog.Format(msgs.locale, "termXferDropDirsNoTrz", nil)
+}
+
+// TermXferDropAltScreen says "A full-screen program appears to be running in this terminal; typing a command may interfere with it."
+// in the language the app shows.
+func TermXferDropAltScreen() string { return In(i18n.Locale()).TermXferDropAltScreen() }
+
+// TermXferDropAltScreen says "A full-screen program appears to be running in this terminal; typing a command may interfere with it."
+// in the language of msgs.
+func (msgs Messages) TermXferDropAltScreen() string {
+	return Catalog.Format(msgs.locale, "termXferDropAltScreen", nil)
+}
+
+// TermXferDropCmd says "Command: {cmd}"
+// in the language the app shows.
+func TermXferDropCmd(cmd string) string { return In(i18n.Locale()).TermXferDropCmd(cmd) }
+
+// TermXferDropCmd says "Command: {cmd}"
+// in the language of msgs.
+func (msgs Messages) TermXferDropCmd(cmd string) string {
+	return Catalog.Format(msgs.locale, "termXferDropCmd", map[string]any{"cmd": cmd})
+}
+
 // TermXferDropRz says "Send with rz"
 // in the language the app shows.
 func TermXferDropRz() string { return In(i18n.Locale()).TermXferDropRz() }
@@ -21071,14 +22439,26 @@ func (msgs Messages) TerminalCompletion() string {
 	return Catalog.Format(msgs.locale, "terminalCompletion", nil)
 }
 
-// TerminalCompletionNote says "Suggestions show a recent matching command after the cursor. Suggestions and paths also shows a history list and comp…"
+// TerminalCompletionNote says "Suggestions show a recent matching command from your shell history after the cursor. Suggestions and paths also shows a…"
 // in the language the app shows.
 func TerminalCompletionNote() string { return In(i18n.Locale()).TerminalCompletionNote() }
 
-// TerminalCompletionNote says "Suggestions show a recent matching command after the cursor. Suggestions and paths also shows a history list and comp…"
+// TerminalCompletionNote says "Suggestions show a recent matching command from your shell history after the cursor. Suggestions and paths also shows a…"
 // in the language of msgs.
 func (msgs Messages) TerminalCompletionNote() string {
 	return Catalog.Format(msgs.locale, "terminalCompletionNote", nil)
+}
+
+// TerminalCompletionShortcut says "Press {keys} to accept a suggestion. You can change this in Keyboard Shortcuts."
+// in the language the app shows.
+func TerminalCompletionShortcut(keys string) string {
+	return In(i18n.Locale()).TerminalCompletionShortcut(keys)
+}
+
+// TerminalCompletionShortcut says "Press {keys} to accept a suggestion. You can change this in Keyboard Shortcuts."
+// in the language of msgs.
+func (msgs Messages) TerminalCompletionShortcut(keys string) string {
+	return Catalog.Format(msgs.locale, "terminalCompletionShortcut", map[string]any{"keys": keys})
 }
 
 // CompletionOff says "Off"
@@ -22291,6 +23671,178 @@ func (msgs Messages) UploadFileModeInvalid() string {
 	return Catalog.Format(msgs.locale, "uploadFileModeInvalid", nil)
 }
 
+// IgnoreSystemFiles says "Ignore system files"
+// in the language the app shows.
+func IgnoreSystemFiles() string { return In(i18n.Locale()).IgnoreSystemFiles() }
+
+// IgnoreSystemFiles says "Ignore system files"
+// in the language of msgs.
+func (msgs Messages) IgnoreSystemFiles() string {
+	return Catalog.Format(msgs.locale, "ignoreSystemFiles", nil)
+}
+
+// IgnoreSystemFilesNote says "Leave out files such as .DS_Store, ._*, Thumbs.db and desktop.ini when uploading folders."
+// in the language the app shows.
+func IgnoreSystemFilesNote() string { return In(i18n.Locale()).IgnoreSystemFilesNote() }
+
+// IgnoreSystemFilesNote says "Leave out files such as .DS_Store, ._*, Thumbs.db and desktop.ini when uploading folders."
+// in the language of msgs.
+func (msgs Messages) IgnoreSystemFilesNote() string {
+	return Catalog.Format(msgs.locale, "ignoreSystemFilesNote", nil)
+}
+
+// UploadGitignore says "Follow .gitignore when uploading folders"
+// in the language the app shows.
+func UploadGitignore() string { return In(i18n.Locale()).UploadGitignore() }
+
+// UploadGitignore says "Follow .gitignore when uploading folders"
+// in the language of msgs.
+func (msgs Messages) UploadGitignore() string {
+	return Catalog.Format(msgs.locale, "uploadGitignore", nil)
+}
+
+// UploadGitignoreNote says "Skip files matched by the .gitignore rules inside the folder, and skip .git folders."
+// in the language the app shows.
+func UploadGitignoreNote() string { return In(i18n.Locale()).UploadGitignoreNote() }
+
+// UploadGitignoreNote says "Skip files matched by the .gitignore rules inside the folder, and skip .git folders."
+// in the language of msgs.
+func (msgs Messages) UploadGitignoreNote() string {
+	return Catalog.Format(msgs.locale, "uploadGitignoreNote", nil)
+}
+
+// UnsafeUploadDir says "World-writable upload folders"
+// in the language the app shows.
+func UnsafeUploadDir() string { return In(i18n.Locale()).UnsafeUploadDir() }
+
+// UnsafeUploadDir says "World-writable upload folders"
+// in the language of msgs.
+func (msgs Messages) UnsafeUploadDir() string {
+	return Catalog.Format(msgs.locale, "unsafeUploadDir", nil)
+}
+
+// UnsafeUploadDirNote says "How to handle remote folders writable by everyone without the sticky bit (such as 777). Allowed uploads create fresh …"
+// in the language the app shows.
+func UnsafeUploadDirNote() string { return In(i18n.Locale()).UnsafeUploadDirNote() }
+
+// UnsafeUploadDirNote says "How to handle remote folders writable by everyone without the sticky bit (such as 777). Allowed uploads create fresh …"
+// in the language of msgs.
+func (msgs Messages) UnsafeUploadDirNote() string {
+	return Catalog.Format(msgs.locale, "unsafeUploadDirNote", nil)
+}
+
+// UnsafeUploadAsk says "Ask"
+// in the language the app shows.
+func UnsafeUploadAsk() string { return In(i18n.Locale()).UnsafeUploadAsk() }
+
+// UnsafeUploadAsk says "Ask"
+// in the language of msgs.
+func (msgs Messages) UnsafeUploadAsk() string {
+	return Catalog.Format(msgs.locale, "unsafeUploadAsk", nil)
+}
+
+// UnsafeUploadAllow says "Allow"
+// in the language the app shows.
+func UnsafeUploadAllow() string { return In(i18n.Locale()).UnsafeUploadAllow() }
+
+// UnsafeUploadAllow says "Allow"
+// in the language of msgs.
+func (msgs Messages) UnsafeUploadAllow() string {
+	return Catalog.Format(msgs.locale, "unsafeUploadAllow", nil)
+}
+
+// UnsafeUploadDeny says "Deny"
+// in the language the app shows.
+func UnsafeUploadDeny() string { return In(i18n.Locale()).UnsafeUploadDeny() }
+
+// UnsafeUploadDeny says "Deny"
+// in the language of msgs.
+func (msgs Messages) UnsafeUploadDeny() string {
+	return Catalog.Format(msgs.locale, "unsafeUploadDeny", nil)
+}
+
+// UnsafeUploadTitle says "Folder is writable by everyone"
+// in the language the app shows.
+func UnsafeUploadTitle() string { return In(i18n.Locale()).UnsafeUploadTitle() }
+
+// UnsafeUploadTitle says "Folder is writable by everyone"
+// in the language of msgs.
+func (msgs Messages) UnsafeUploadTitle() string {
+	return Catalog.Format(msgs.locale, "unsafeUploadTitle", nil)
+}
+
+// UnsafeUploadMessage says "“{folder}” is writable by everyone without the sticky bit (such as 777). Other local users on this server may rep…"
+// in the language the app shows.
+func UnsafeUploadMessage(folder string) string { return In(i18n.Locale()).UnsafeUploadMessage(folder) }
+
+// UnsafeUploadMessage says "“{folder}” is writable by everyone without the sticky bit (such as 777). Other local users on this server may rep…"
+// in the language of msgs.
+func (msgs Messages) UnsafeUploadMessage(folder string) string {
+	return Catalog.Format(msgs.locale, "unsafeUploadMessage", map[string]any{"folder": folder})
+}
+
+// UnsafeUploadMessageMany says "“{folder}” and {more} other folders are writable by everyone without the sticky bit (such as 777). Other local us…"
+// in the language the app shows.
+func UnsafeUploadMessageMany(folder string, more string) string {
+	return In(i18n.Locale()).UnsafeUploadMessageMany(folder, more)
+}
+
+// UnsafeUploadMessageMany says "“{folder}” and {more} other folders are writable by everyone without the sticky bit (such as 777). Other local us…"
+// in the language of msgs.
+func (msgs Messages) UnsafeUploadMessageMany(folder string, more string) string {
+	return Catalog.Format(msgs.locale, "unsafeUploadMessageMany", map[string]any{"folder": folder, "more": more})
+}
+
+// UnsafeUploadAdvice says "If others do not need write access, run chmod o-w or add the sticky bit (chmod +t). Continuing uploads with a fresh e…"
+// in the language the app shows.
+func UnsafeUploadAdvice() string { return In(i18n.Locale()).UnsafeUploadAdvice() }
+
+// UnsafeUploadAdvice says "If others do not need write access, run chmod o-w or add the sticky bit (chmod +t). Continuing uploads with a fresh e…"
+// in the language of msgs.
+func (msgs Messages) UnsafeUploadAdvice() string {
+	return Catalog.Format(msgs.locale, "unsafeUploadAdvice", nil)
+}
+
+// UnsafeUploadRememberOne says "Don’t ask again for this folder during this session"
+// in the language the app shows.
+func UnsafeUploadRememberOne() string { return In(i18n.Locale()).UnsafeUploadRememberOne() }
+
+// UnsafeUploadRememberOne says "Don’t ask again for this folder during this session"
+// in the language of msgs.
+func (msgs Messages) UnsafeUploadRememberOne() string {
+	return Catalog.Format(msgs.locale, "unsafeUploadRememberOne", nil)
+}
+
+// UnsafeUploadRememberMany says "Don’t ask again for these folders during this session"
+// in the language the app shows.
+func UnsafeUploadRememberMany() string { return In(i18n.Locale()).UnsafeUploadRememberMany() }
+
+// UnsafeUploadRememberMany says "Don’t ask again for these folders during this session"
+// in the language of msgs.
+func (msgs Messages) UnsafeUploadRememberMany() string {
+	return Catalog.Format(msgs.locale, "unsafeUploadRememberMany", nil)
+}
+
+// UnsafeUploadProceed says "Upload Anyway"
+// in the language the app shows.
+func UnsafeUploadProceed() string { return In(i18n.Locale()).UnsafeUploadProceed() }
+
+// UnsafeUploadProceed says "Upload Anyway"
+// in the language of msgs.
+func (msgs Messages) UnsafeUploadProceed() string {
+	return Catalog.Format(msgs.locale, "unsafeUploadProceed", nil)
+}
+
+// UnsafeCopyProceed says "Copy Anyway"
+// in the language the app shows.
+func UnsafeCopyProceed() string { return In(i18n.Locale()).UnsafeCopyProceed() }
+
+// UnsafeCopyProceed says "Copy Anyway"
+// in the language of msgs.
+func (msgs Messages) UnsafeCopyProceed() string {
+	return Catalog.Format(msgs.locale, "unsafeCopyProceed", nil)
+}
+
 // ExternalEditorsSheetNote says "A file opens in the first editor whose files match its name, even one the app takes for binary; an editor with no fil…"
 // in the language the app shows.
 func ExternalEditorsSheetNote() string { return In(i18n.Locale()).ExternalEditorsSheetNote() }
@@ -23035,4 +24587,114 @@ func NumberIncrease() string { return In(i18n.Locale()).NumberIncrease() }
 // in the language of msgs.
 func (msgs Messages) NumberIncrease() string {
 	return Catalog.Format(msgs.locale, "numberIncrease", nil)
+}
+
+// ThisPC says "This PC"
+// in the language the app shows.
+func ThisPC() string { return In(i18n.Locale()).ThisPC() }
+
+// ThisPC says "This PC"
+// in the language of msgs.
+func (msgs Messages) ThisPC() string {
+	return Catalog.Format(msgs.locale, "thisPC", nil)
+}
+
+// SwitchDrive says "Switch Drive"
+// in the language the app shows.
+func SwitchDrive() string { return In(i18n.Locale()).SwitchDrive() }
+
+// SwitchDrive says "Switch Drive"
+// in the language of msgs.
+func (msgs Messages) SwitchDrive() string {
+	return Catalog.Format(msgs.locale, "switchDrive", nil)
+}
+
+// ColFreeSpace says "Available"
+// in the language the app shows.
+func ColFreeSpace() string { return In(i18n.Locale()).ColFreeSpace() }
+
+// ColFreeSpace says "Available"
+// in the language of msgs.
+func (msgs Messages) ColFreeSpace() string {
+	return Catalog.Format(msgs.locale, "colFreeSpace", nil)
+}
+
+// DriveFree says "{free} free"
+// in the language the app shows.
+func DriveFree(free string) string { return In(i18n.Locale()).DriveFree(free) }
+
+// DriveFree says "{free} free"
+// in the language of msgs.
+func (msgs Messages) DriveFree(free string) string {
+	return Catalog.Format(msgs.locale, "driveFree", map[string]any{"free": free})
+}
+
+// DriveLocal says "Local Disk"
+// in the language the app shows.
+func DriveLocal() string { return In(i18n.Locale()).DriveLocal() }
+
+// DriveLocal says "Local Disk"
+// in the language of msgs.
+func (msgs Messages) DriveLocal() string {
+	return Catalog.Format(msgs.locale, "driveLocal", nil)
+}
+
+// DriveRemovable says "Removable Disk"
+// in the language the app shows.
+func DriveRemovable() string { return In(i18n.Locale()).DriveRemovable() }
+
+// DriveRemovable says "Removable Disk"
+// in the language of msgs.
+func (msgs Messages) DriveRemovable() string {
+	return Catalog.Format(msgs.locale, "driveRemovable", nil)
+}
+
+// DriveNetwork says "Network Drive"
+// in the language the app shows.
+func DriveNetwork() string { return In(i18n.Locale()).DriveNetwork() }
+
+// DriveNetwork says "Network Drive"
+// in the language of msgs.
+func (msgs Messages) DriveNetwork() string {
+	return Catalog.Format(msgs.locale, "driveNetwork", nil)
+}
+
+// DriveOptical says "Optical Drive"
+// in the language the app shows.
+func DriveOptical() string { return In(i18n.Locale()).DriveOptical() }
+
+// DriveOptical says "Optical Drive"
+// in the language of msgs.
+func (msgs Messages) DriveOptical() string {
+	return Catalog.Format(msgs.locale, "driveOptical", nil)
+}
+
+// DriveRAM says "RAM Disk"
+// in the language the app shows.
+func DriveRAM() string { return In(i18n.Locale()).DriveRAM() }
+
+// DriveRAM says "RAM Disk"
+// in the language of msgs.
+func (msgs Messages) DriveRAM() string {
+	return Catalog.Format(msgs.locale, "driveRAM", nil)
+}
+
+// DriveUnknown says "Drive"
+// in the language the app shows.
+func DriveUnknown() string { return In(i18n.Locale()).DriveUnknown() }
+
+// DriveUnknown says "Drive"
+// in the language of msgs.
+func (msgs Messages) DriveUnknown() string {
+	return Catalog.Format(msgs.locale, "driveUnknown", nil)
+}
+
+// NoDrives says "No drives available"
+// in the language the app shows.
+func NoDrives() string { return In(i18n.Locale()).NoDrives() }
+
+// NoDrives says "No drives available"
+// in the language of msgs.
+func (msgs Messages) NoDrives() string {
+	return Catalog.Format(msgs.locale, "noDrives", nil)
 }

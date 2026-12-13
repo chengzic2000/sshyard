@@ -3,7 +3,6 @@
 package session
 
 import (
-	"errors"
 	"os"
 	"os/exec"
 	"strings"
@@ -195,10 +194,13 @@ func (p *conPTY) Wait() error {
 		return err
 	}
 	if code != 0 {
-		return errors.New("session: the shell exited with an error")
+		return &localExitError{code: int(code)}
 	}
 	return nil
 }
+
+// waitCode knows no other error's code: Wait returns a localExitError.
+func waitCode(error) (int, bool) { return 0, false }
 
 // ClearScreen tells the console that the terminal cleared its screen, as
 // Windows Terminal's ClearPseudoConsole does: the console clears its

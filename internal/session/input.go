@@ -6,6 +6,7 @@ import (
 	"io"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 // ErrInputBusy means another whole input write is still in progress. Input is
@@ -41,12 +42,18 @@ type serializedInput struct {
 	// userEnters, when set, counts user-initiated input that holds an Enter
 	// or newline (UserEnters).
 	userEnters *atomic.Uint64
+	// inAt, when set, is when user-initiated input last went to the
+	// shell, in Unix nanoseconds (LastInput).
+	inAt *atomic.Int64
 }
 
 // entered counts p when it holds an Enter: a command run, maybe a cd.
 // When user is true, user-initiated input holding \r or \n also increments
 // userEnters.
 func (w *serializedInput) entered(p []byte, user bool) {
+	if user && w.inAt != nil && len(p) > 0 {
+		w.inAt.Store(time.Now().UnixNano())
+	}
 	if w.enters != nil && bytes.IndexByte(p, '\r') >= 0 {
 		w.enters.Add(1)
 	}
@@ -65,16 +72,40 @@ func (s *Session) Enters() uint64 { return s.enters.Load() }
 // entry commands and terminal replies.
 func (s *Session) UserEnters() uint64 { return s.userEnters.Load() }
 
+// LastInput is when user-initiated input last went to the shell, on any
+// connect, or the zero Time before any. Terminal replies, automatic
+// shell entry commands and anti-idle input do not count.
+func (s *Session) LastInput() time.Time {
+	ns := s.inAt.Load()
+	if ns == 0 {
+		return time.Time{}
+	}
+	return time.Unix(0, ns)
+}
+
 // send queues p behind the input still being written, in order, and
 // returns at once, so a stalled connection never holds up the UI thread.
 // It refuses input while a whole write (Write) is in progress.
-func (w *serializedInput) send(p []byte) error { return w.enqueue(p, true) }
+func (w *serializedInput) send(p []byte) error { return w.enqueue(p, inputUser) }
 
 // sendInternal queues automatic session input (such as enterShell) without
 // counting it as a user submission.
-func (w *serializedInput) sendInternal(p []byte) error { return w.enqueue(p, false) }
+func (w *serializedInput) sendInternal(p []byte) error { return w.enqueue(p, inputInternal) }
 
-func (w *serializedInput) enqueue(p []byte, user bool) error {
+// sendIdle queues anti-idle input, which counts as nothing at all: not
+// an Enter (Enters, UserEnters), nor the user's input (LastInput).
+func (w *serializedInput) sendIdle(p []byte) error { return w.enqueue(p, inputIdle) }
+
+// inputKind is who queued input, which decides what it counts as.
+type inputKind int
+
+const (
+	inputUser inputKind = iota
+	inputInternal
+	inputIdle
+)
+
+func (w *serializedInput) enqueue(p []byte, kind inputKind) error {
 	w.qmu.Lock()
 	defer w.qmu.Unlock()
 	if !w.draining {
@@ -84,7 +115,9 @@ func (w *serializedInput) enqueue(p []byte, user bool) error {
 		w.draining = true
 		go w.drain()
 	}
-	w.entered(p, user)
+	if kind != inputIdle {
+		w.entered(p, kind == inputUser)
+	}
 	w.queued = append(w.queued, p...)
 	return nil
 }

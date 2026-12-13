@@ -10,12 +10,13 @@ import (
 	"github.com/Licoy/sshyard/internal/serial"
 )
 
-// ErrStreamURL is a telnet://, serial:// or rdp:// destination that cannot be
-// read.
-var ErrStreamURL = errors.New("assets: bad telnet://, serial:// or rdp:// destination")
+// ErrStreamURL is a telnet://, serial://, rdp:// or adb:// destination that
+// cannot be read.
+var ErrStreamURL = errors.New("assets: bad telnet://, serial://, rdp:// or adb:// destination")
 
 // ParseStreamURL reads a quick connect destination: telnet://[user@]host[:port],
-// rdp://[user@]host[:port], or
+// rdp://[user@]host[:port], adb://SERIAL or adb://host:port (an Android
+// device on USB or over the network), or
 // serial://DEVICE[?baud=9600&data=8&parity=none&stop=1], DEVICE being a
 // path such as /dev/ttyUSB0 or a port such as COM3. ok is false for any
 // other destination, which is left to SSH. The host has no ID.
@@ -32,6 +33,8 @@ func ParseStreamURL(s string) (h Host, ok bool, err error) {
 		h, err = parseNetworkURL(ProtoRDP, rest)
 	case "serial":
 		h, err = parseSerialURL(rest)
+	case "adb":
+		h, err = parseADBURL(rest)
 	default:
 		return Host{}, false, nil
 	}
@@ -70,6 +73,14 @@ func parseNetworkURL(p Protocol, rest string) (Host, error) {
 		h.Name = "[" + h.Address + "]"
 	}
 	return h, nil
+}
+
+func parseADBURL(rest string) (Host, error) {
+	device := strings.TrimSuffix(strings.TrimSpace(rest), "/")
+	if device == "" || strings.ContainsAny(device, " \t/@?#") {
+		return Host{}, ErrStreamURL
+	}
+	return Host{Protocol: ProtoADB, Name: device, Address: device, Auth: AuthNone}, nil
 }
 
 func parseSerialURL(rest string) (Host, error) {

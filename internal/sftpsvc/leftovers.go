@@ -236,21 +236,22 @@ func (c *Client) Discard(dir string, u Unfinished) error {
 // save left at its backup, or removes the backup when p is there. Only
 // a save without posix-rename makes backups, so only then does it look,
 // and only up the backup's name: the folder is not listed (it may be
-// huge, and saves are frequent).
-func (c *Client) cleanBeforeSave(p string) {
+// huge, and saves are frequent). It reports whether it put p back.
+func (c *Client) cleanBeforeSave(p string) bool {
 	if c.posixRename() {
-		return
+		return false
 	}
 	bk := backupName(p)
 	if fi, err := c.c.Lstat(bk); err != nil || !fi.Mode().IsRegular() {
-		return
+		return false
 	}
 	switch _, err := c.c.Lstat(p); {
 	case err == nil:
 		c.c.Remove(bk)
 	case errors.Is(err, fs.ErrNotExist):
-		c.c.Rename(bk, p)
+		return c.c.Rename(bk, p) == nil
 	}
+	return false
 }
 
 // maxLeftovers is the most leftovers a listing looks at once (the rest

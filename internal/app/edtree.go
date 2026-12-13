@@ -133,6 +133,10 @@ func (a *App) treeLoad(cn *conn, dir string) {
 // treeReload lists again the folders of an editor window that show: its
 // top and those open, forgetting the others.
 func (a *App) treeReload(cn *conn) {
+	if !cn.ed.local && cn.fs.remote.openErr != nil {
+		a.listAgain(cn, true)
+		return
+	}
 	t := &cn.ed.tree
 	for p := range t.dirs {
 		if p != t.root && !t.out.Open.Has(p) {
@@ -235,7 +239,7 @@ func (a *App) treeView(c *ui.Context, cn *conn, tok theme.Tokens, m locales.Mess
 				Do: func() { fs.ask, fs.askOpen = &nameAsk{kind: askNewFile, remote: remote, dir: t.root}, true }},
 			barAction{Key: "treedir", Button: IconButton{Icon: icons.NewFolder, Label: m.NewFolderItem(), Size: Tiny, Disabled: off},
 				Do: func() { fs.ask, fs.askOpen = &nameAsk{kind: askMkdir, remote: remote, dir: t.root}, true }},
-			barAction{Key: "treerefresh", Button: IconButton{Icon: icons.Refresh, Label: m.Refresh(), Size: Tiny, Disabled: off},
+			barAction{Key: "treerefresh", Button: IconButton{Icon: icons.Refresh, Label: m.Refresh(), Size: Tiny, Disabled: off && fs.remote.openErr == nil},
 				Do: func() { a.treeReload(cn) }})
 		name := shownName(sideBase(remote, t.root))
 		bar := ui.Row(c.Key("edtreebar")).Height(32).Shrink(0).FillWidth().Padding(0, theme.Space(1), 0, theme.Space(3)).Gap(theme.Space(1)).AlignItems(ui.Center)
@@ -329,6 +333,12 @@ func (a *App) treeView(c *ui.Context, cn *conn, tok theme.Tokens, m locales.Mess
 			msg = fs.remote.err
 		}
 		switch {
+		case off && fs.remote.openErr != nil:
+			title, detail := a.containerFilesText(cn, m, fs.remote.openErr)
+			ui.Text(c, title).FontSize(theme.Footnote).TextColor(tok.Danger).Padding(theme.Space(2), theme.Space(3))
+			if detail != "" {
+				ui.Text(c, detail).FontSize(theme.Caption).TextColor(tok.TextMuted).Padding(0, theme.Space(3))
+			}
 		case msg != "":
 			ui.Text(c, m.ErrGeneric(securityText(m, msg))).FontSize(theme.Footnote).TextColor(tok.Danger).Padding(theme.Space(2), theme.Space(3))
 		case top == nil || !top.loaded:
@@ -432,7 +442,7 @@ func (a *App) treeEntries(cn *conn, p string, m locales.Messages) []menuEntry {
 			menuEntry{Icon: icons.Delete, Label: m.DeleteItem(), Mods: deleteMods, Key: deleteKey, Danger: true, Disabled: off, Do: func() { a.treeDelete(cn, p) }},
 			menuSep)
 	}
-	return append(out, menuEntry{Icon: icons.Refresh, Label: m.Refresh(), Disabled: off, Do: func() { a.treeReload(cn) }})
+	return append(out, menuEntry{Icon: icons.Refresh, Label: m.Refresh(), Disabled: off && fs.remote.openErr == nil, Do: func() { a.treeReload(cn) }})
 }
 
 // treeDelete asks to delete the entry at p of an editor window's folders.

@@ -21,7 +21,7 @@ func (a *App) hostSecretFields(c *ui.Context, m locales.Messages, tok theme.Toke
 	s := &f.secret
 	switch f.auth {
 	case m.CredKindPassword():
-		ui.Field(c, m.FieldPassword(), func() {
+		sideField(c, m.FieldPassword(), func() {
 			ph := ""
 			if f.orig.Auth == assets.AuthPassword {
 				ph = m.PasswordUnchanged()
@@ -29,22 +29,22 @@ func (a *App) hostSecretFields(c *ui.Context, m locales.Messages, tok theme.Toke
 			formTextInput(c.Key("hf:password"), &s.password).Password().Placeholder(ph)
 		})
 	case m.CredKindKey():
-		ui.Field(c, m.FieldPrivateKey(), func() { a.keyPicker(c, m, tok, s) })
-		ui.Field(c, m.FieldCertificate(), func() { a.certPicker(c, m, tok, s) })
+		sideField(c, m.FieldPrivateKey(), func() { a.keyPicker(c, m, tok, s) })
+		sideField(c, m.FieldCertificate(), func() { a.certPicker(c, m, tok, s) })
 		if s.encrypted() || s.genKey != nil {
-			ui.Field(c, m.FieldPassphrase(), func() { formTextInput(c.Key("hf:pass"), &s.passphrase).Password().Placeholder(m.PasswordUnchanged()) })
-			ui.Field(c, "", func() { formCheckbox(c.Key("hf:ask"), &s.askPass, m.AskPassphraseEachTime()) })
+			sideField(c, m.FieldPassphrase(), func() { formTextInput(c.Key("hf:pass"), &s.passphrase).Password().Placeholder(m.PasswordUnchanged()) })
+			sideField(c, "", func() { formCheckbox(c.Key("hf:ask"), &s.askPass, m.AskPassphraseEachTime()) })
 		}
-		ui.Field(c, "", func() { formCheckbox(c.Key("hf:keypw"), &f.keyPassword, m.KeyAlsoPassword()) })
+		sideField(c, "", func() { formCheckbox(c.Key("hf:keypw"), &f.keyPassword, m.KeyAlsoPassword()) })
 		if f.keyPassword {
-			ui.Field(c, m.FieldPassword(), func() {
+			sideField(c, m.FieldPassword(), func() {
 				ph := ""
 				if f.keyPasswordSaved {
 					ph = m.PasswordUnchanged()
 				}
 				formTextInput(c.Key("hf:password"), &s.password).Password().Placeholder(ph)
 			})
-			ui.Field(c, "", func() { ui.Text(c, m.KeyAlsoPasswordHint()).FontSize(theme.Caption).TextColor(tok.TextMuted) })
+			sideField(c, "", func() { ui.Text(c, m.KeyAlsoPasswordHint()).FontSize(theme.Caption).TextColor(tok.TextMuted) })
 		}
 	}
 	if s.err != "" {

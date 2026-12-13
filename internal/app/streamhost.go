@@ -6,7 +6,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/Licoy/sshyard/internal/adb"
 	"github.com/Licoy/sshyard/internal/assets"
 	"github.com/Licoy/sshyard/internal/layout"
 	"github.com/Licoy/sshyard/internal/serial"
@@ -16,13 +18,13 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Telnet and serial hosts have a terminal only: there is no SSH
+// Telnet, serial and ADB hosts have a terminal only: there is no SSH
 // connection under them, so no files, metrics, port forwards or jump
 // hosts. Their assistant types into the terminal. A serial port opens
 // once, so a host on it has one terminal pane.
 
 // errTerminalOnly is opening anything but a terminal, or an assistant
-// that types into it, on a Telnet or serial host.
+// that types into it, on a Telnet, serial or ADB host.
 var errTerminalOnly = errors.New("app: this host opens terminals only")
 
 // serialInUseError is opening a serial port a pane has open already.
@@ -33,10 +35,10 @@ func (e *serialInUseError) Error() string {
 }
 
 // hasSSH reports whether h is reached over SSH: not this computer, nor a
-// Telnet or serial host.
+// Telnet, serial or ADB host.
 func hasSSH(h assets.Host) bool { return !isLocal(h.ID) && h.SSH() }
 
-// isStream reports whether h is a Telnet or serial host.
+// isStream reports whether h is a Telnet, serial or ADB host.
 func isStream(h assets.Host) bool { return !isLocal(h.ID) && !h.SSH() && !h.IsRDP() }
 
 // isDesktop reports whether h is a remote desktop (RDP) host.
@@ -57,16 +59,22 @@ func (a *App) serialPane(h assets.Host) *conn {
 	return nil
 }
 
-// streamSession is the configuration and options of a Telnet or serial
-// host's terminal, logging in with what is saved or typed for c.
+// streamSession is the configuration and options of a Telnet, serial or
+// ADB host's terminal, logging in with what is saved or typed for c.
 func (a *App) streamSession(h assets.Host, c *conn, opts *session.Options) session.Config {
 	cfg := session.Config{
 		Name: h.Label(), ID: h.ID, Addr: h.Addr(), User: h.User, Dial: a.p.Dial,
+		Timeout:     time.Duration(h.ConnectTimeout) * time.Second,
 		Credentials: func(context.Context) (session.Credentials, error) { return a.credentials(c, h) },
 	}
-	if h.Protocol == assets.ProtoSerial {
+	switch h.Protocol {
+	case assets.ProtoSerial:
 		opts.Open = session.Serial(h.Serial.Config())
-	} else {
+	case assets.ProtoADB:
+		// The device's shell runs in a terminal of its own, which logs
+		// in, echoes and reads Return by itself.
+		opts.Open = session.ADB(h.Address)
+	default:
 		if px, ok := a.store.Proxy(h.ProxyID); ok {
 			cfg.Proxy = a.proxyDialer(px)
 		}
@@ -99,6 +107,33 @@ func serialErrText(m locales.Messages, h assets.Host, err error) string {
 	return ""
 }
 
+// adbErrText explains an Android device's shell that would not open,
+// "" for another error.
+func adbErrText(m locales.Messages, h assets.Host, err error) string {
+	var ce *adb.ConnectError
+	switch {
+	case errors.Is(err, adb.ErrNoADB):
+		return m.ErrAdbMissing()
+	case errors.Is(err, adb.ErrNoServer):
+		return m.ErrAdbServer()
+	case errors.As(err, &ce):
+		return m.ErrAdbConnect(ce.Addr, ce.Msg)
+	case h.Protocol != assets.ProtoADB:
+		return ""
+	case errors.Is(err, adb.ErrNoDevice):
+		return m.ErrAdbNoDevice(h.Address)
+	case errors.Is(err, adb.ErrUnauthorized):
+		return m.ErrAdbUnauthorized(h.Address)
+	case errors.Is(err, adb.ErrOffline):
+		return m.ErrAdbOffline(h.Address)
+	}
+	return ""
+}
+
+// hasBreak reports whether h's terminal is a line that takes a Break: a
+// Telnet or serial host's, not an Android device's shell.
+func hasBreak(h assets.Host) bool { return isStream(h) && h.Protocol != assets.ProtoADB }
+
 // canBreak reports whether the terminal of cn can send a Break now.
 func canBreak(cn *conn) bool {
 	return cn != nil && cn.kind == layout.Terminal && cn.s != nil && cn.s.CanBreak()
@@ -123,12 +158,14 @@ func protocolName(m locales.Messages, p assets.Protocol) string {
 		return m.ProtocolSerial()
 	case assets.ProtoRDP:
 		return m.ProtocolRdp()
+	case assets.ProtoADB:
+		return m.ProtocolAdb()
 	}
 	return m.ProtocolSSH()
 }
 
 // protocols are the editor's protocol choices, in its order.
-var protocols = []assets.Protocol{assets.ProtoSSH, assets.ProtoTelnet, assets.ProtoSerial, assets.ProtoRDP}
+var protocols = []assets.Protocol{assets.ProtoSSH, assets.ProtoTelnet, assets.ProtoSerial, assets.ProtoRDP, assets.ProtoADB}
 
 // parityChoices are the parity settings and their labels, in order.
 func parityChoices(m locales.Messages) ([]string, []serial.Parity) {
@@ -151,9 +188,15 @@ var backspaceChoices = []assets.Backspace{assets.BackspaceDEL, assets.BackspaceB
 // every language.
 var backspaceLabels = []string{"DEL (^?)", "BS (^H)"}
 
-// streamFacts are the connection card of a Telnet or serial host; or
-// stands in a dash for an empty value.
+// streamFacts are the connection card of a Telnet, serial or ADB host;
+// or stands in a dash for an empty value.
 func (a *App) streamFacts(c *ui.Context, m locales.Messages, tok theme.Tokens, h assets.Host, proxy string, panes int, or func(string) string) {
+	if h.Protocol == assets.ProtoADB {
+		facts(c, tok, "",
+			m.FieldProtocol(), protocolName(m, h.Protocol), m.FieldAdbDevice(), a.pv(h.Address),
+			m.FieldGroup(), or(h.Group), m.OpenPanes(), strconv.Itoa(panes))
+		return
+	}
 	nl := newLineLabels[max(0, slices.Index(newLineChoices, h.NewLine))]
 	if h.Protocol == assets.ProtoSerial && h.Serial != nil {
 		sc := h.Serial.Config().Normalized()
@@ -212,10 +255,14 @@ func (a *App) streamAuthChoices(m locales.Messages) []authChoice {
 	return out
 }
 
-// protoAuthChoices are the logins the editor offers a host of p.
+// protoAuthChoices are the logins the editor offers a host of p. An
+// Android device's shell asks for none.
 func (a *App) protoAuthChoices(m locales.Messages, p assets.Protocol) []authChoice {
-	if p == assets.ProtoSSH {
+	switch p {
+	case assets.ProtoSSH:
 		return a.hostAuthChoices(m)
+	case assets.ProtoADB:
+		return []authChoice{{m.AuthManual(), assets.AuthNone, ""}}
 	}
 	return a.streamAuthChoices(m)
 }

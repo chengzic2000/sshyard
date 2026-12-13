@@ -104,7 +104,7 @@ func (a *App) editFile(cn *conn, remote bool, p string, size int64, asText bool)
 
 func (a *App) editIn(cn *conn, w *withAsk, asText bool) {
 	if w.how == nil {
-		if ecn, ed := a.editorTab(cn.host.ID, w.remote, w.path); ed != nil {
+		if ecn, ed := a.editorTab(cn, w.remote, w.path); ed != nil {
 			a.showTab(ecn, ed)
 			return
 		}

@@ -271,7 +271,12 @@ func TestFullScreen(t *testing.T) {
 	if err != nil || res.Status != FullScreen || f.sent() != "" {
 		t.Fatalf("%+v %v typed %q", res, err, f.sent())
 	}
-	res, err = Key(t.Context(), f, "q", fast)
+	// A full-screen program still drawn once the output settles ends the
+	// wait, so the settle outlasts the fake's reply even on Windows, whose
+	// timers and a busy runner can hold it past fast's 30 ms.
+	o := fast
+	o.Settle = 500 * time.Millisecond
+	res, err = Key(t.Context(), f, "q", o)
 	if err != nil || res.Status != AtPrompt || f.sent() != "q" {
 		t.Fatalf("%+v %v typed %q", res, err, f.sent())
 	}

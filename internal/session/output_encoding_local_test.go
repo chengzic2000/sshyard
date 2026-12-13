@@ -47,7 +47,7 @@ func TestLocalExitDrainsOutputBeforeNextStream(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
-	go func() { done <- s.serveLocal(context.Background(), p) }()
+	go func() { _, err := s.serveLocal(context.Background(), p); done <- err }()
 	<-p.closed
 	select {
 	case err := <-done:

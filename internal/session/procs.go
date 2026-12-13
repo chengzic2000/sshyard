@@ -145,8 +145,12 @@ func parseProc(rest string) (ProcRaw, bool) {
 	return p, true
 }
 
-// ReadProcs reads the processes of the server over client once.
+// ReadProcs reads the processes of the server over client once. A
+// Windows OpenSSH server has no /proc and does not run sh: ErrNoProcs.
 func ReadProcs(ctx context.Context, client *ssh.Client) (ProcSample, error) {
+	if WindowsServer(client) {
+		return ProcSample{}, ErrNoProcs
+	}
 	var out bytes.Buffer
 	if err := Exec(ctx, client, ProcsCommand(), &out, nil); err != nil {
 		var exit *ssh.ExitError

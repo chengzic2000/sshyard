@@ -541,32 +541,44 @@
   },
   "tour": {
     "title": "See it at work",
-    "lead": "Screenshots of SSHYard in dark mode.",
+    "lead": "Screenshots of SSHYard in dark and light mode.",
     "tabs": "Screenshots",
     "items": [
       {
-        "key": "terminal",
-        "label": "Terminal and AI",
-        "caption": "The assistant checks memory use on the host and reports back in a table, with the terminal right beside it.",
-        "alt": "SSHYard window with a terminal on the left and the AI assistant on the right reporting memory use"
-      },
-      {
-        "key": "sftp",
-        "label": "SFTP",
-        "caption": "Browse and edit remote files next to the terminal while transfers run in the background.",
-        "alt": "SSHYard SFTP file manager next to a terminal"
-      },
-      {
         "key": "monitor",
         "label": "System monitor",
-        "caption": "Live CPU, memory, disk and network figures for the connected host.",
-        "alt": "SSHYard system monitor showing CPU, memory, disk and network charts"
+        "caption": "Live CPU, memory, network and disk figures for the host in a pane beside the terminal, with a summary in the status bar.",
+        "alt": "SSHYard with a terminal on the left and the system monitor pane on the right"
       },
       {
-        "key": "settings",
-        "label": "AI settings",
-        "caption": "Pick providers and models, a review model, and how much the assistant may do.",
-        "alt": "SSHYard AI assistant settings with providers and models"
+        "key": "general",
+        "label": "Settings",
+        "caption": "Switch between English, Simplified Chinese, Traditional Chinese, Korean and Japanese, and choose how the window, tray and updates behave.",
+        "alt": "SSHYard General settings in light mode with the language menu open"
+      },
+      {
+        "key": "acp",
+        "label": "ACP agents",
+        "caption": "Claude Code, Codex and other ACP agents on this computer are found automatically and work as the assistant, alongside the built-in one.",
+        "alt": "SSHYard AI assistant settings with the Configure ACP Agents dialog listing Claude Code, Codex and Grok"
+      },
+      {
+        "key": "mcp",
+        "label": "MCP / Skill",
+        "caption": "Let AI agents on this computer use your hosts through an open API, MCP or a skill, with a token and an optional list of allowed hosts.",
+        "alt": "SSHYard MCP / Skill settings with the open API, allowed hosts, MCP endpoint and skill"
+      },
+      {
+        "key": "panes",
+        "label": "Split panes",
+        "caption": "Split one tab into terminals, SFTP files and a local terminal, and drag panes to rearrange them.",
+        "alt": "SSHYard tab split into two SSH terminals, an SFTP file list and a local terminal"
+      },
+      {
+        "key": "terminal",
+        "label": "Terminal and AI",
+        "caption": "Next to a terminal running top, the assistant checks the host's load and memory and reports back in a table.",
+        "alt": "SSHYard with terminals on the left, one running top, and the AI assistant on the right reporting the host's resource use"
       }
     ],
     "zoom": "Enlarge screenshot",

@@ -19,7 +19,7 @@ on:
     branches: [main]
     paths:
       - "website/**"
-      - "docs/*.webp"
+      - "docs/screenshots/**"
       - "resources/icon.png"
       - "mygo.json"
       - "internal/icons/svg/**"

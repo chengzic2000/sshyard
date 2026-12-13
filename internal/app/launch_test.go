@@ -31,7 +31,10 @@ func newLaunchTestApp(t *testing.T, p Platform) (*App, *dispatchPump) {
 	t.Helper()
 	withShells(t, session.Shell{ID: "sh", Name: "sh", Path: "/bin/sh"})
 	pump := newDispatchPump()
-	p.Post, p.Secrets = pump.post, keychain.NewMemory()
+	p.Post = pump.post
+	if p.Secrets == nil {
+		p.Secrets = keychain.NewMemory()
+	}
 	p.HomeDir, p.CacheDir = p.DataDir, filepath.Join(p.DataDir, "cache")
 	a, err := New(p)
 	if err != nil {

@@ -43,7 +43,9 @@ type pingState struct {
 // pingAddr is where h is measured, false for a host not reached straight
 // from here.
 func (a *App) pingAddr(h assets.Host) (string, bool) {
-	if h.Protocol == assets.ProtoSerial || h.Address == "" || len(h.JumpChain) > 0 {
+	// A serial port, or an Android device the adb server reaches, has no
+	// address of its own to measure.
+	if h.Protocol == assets.ProtoSerial || h.Protocol == assets.ProtoADB || h.Address == "" || len(h.JumpChain) > 0 {
 		return "", false
 	}
 	if _, ok := a.proxyOf(h); ok {

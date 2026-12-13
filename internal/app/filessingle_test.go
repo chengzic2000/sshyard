@@ -64,7 +64,7 @@ func TestFilesUploadAndDownloadTo(t *testing.T) {
 	write(t, filepath.Join(src, "dir", "in.txt"), "in")
 	var mu sync.Mutex
 	var asked []string
-	a.p.PickFiles = func(title string) ([]string, error) {
+	a.p.PickFiles = func(title string, _ ...string) ([]string, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		asked = append(asked, title)

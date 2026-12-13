@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"reflect"
@@ -18,6 +19,7 @@ import (
 	"github.com/Licoy/sshyard/internal/ai/llm"
 	"github.com/Licoy/sshyard/internal/ai/policy"
 	"github.com/Licoy/sshyard/internal/ai/remote"
+	"github.com/Licoy/sshyard/internal/applog"
 	"github.com/Licoy/sshyard/internal/keychain"
 	"github.com/Licoy/sshyard/internal/layout"
 	"github.com/Licoy/sshyard/internal/settings"
@@ -743,6 +745,12 @@ func (a *App) onAIDone(id int, err error) {
 	}
 	s.paused = err == agent.ErrPaused || s.sess != nil && s.sess.Paused()
 	if err != nil && err != agent.ErrPaused && !(errors.Is(err, context.Canceled) && onlyAICancellation(err)) {
+		p := a.paneProvider(c)
+		model := s.model
+		if p != nil {
+			model = paneModel(c, p)
+		}
+		a.logAIFailure("chat", p, model, err)
 		retry := s.agent == "builtin" && s.sess != nil && s.sess.CanRetry()
 		s.items = append(s.items, aiItem{kind: "err", text: a.scrubAI(c, err), retry: retry})
 	}
@@ -781,6 +789,10 @@ func aiErrText(err error) string {
 	case errors.Is(err, llm.ErrIncompleteResponse):
 		return "incomplete"
 	case errors.Is(err, llm.ErrProtocol):
+		var pe *llm.ProtocolError
+		if errors.As(err, &pe) && knownProtocolCode(pe.Code) {
+			return "protocol:" + pe.Code
+		}
 		return "protocol"
 	case errors.Is(err, llm.ErrTooBig):
 		return "size"
@@ -792,6 +804,97 @@ func aiErrText(err error) string {
 	default:
 		return "request"
 	}
+}
+
+func knownProtocolCode(code string) bool {
+	switch code {
+	case llm.ProtoMissingDelta,
+		llm.ProtoMissingMessage,
+		llm.ProtoDataAfterCompletion,
+		llm.ProtoToolsWithStop,
+		llm.ProtoNoCompletedTools,
+		llm.ProtoNegativeToolIndex,
+		llm.ProtoConflictingToolID,
+		llm.ProtoConflictingToolName,
+		llm.ProtoToolCallMissingID,
+		llm.ProtoToolCallMissingName,
+		llm.ProtoToolCallDuplicateID,
+		llm.ProtoToolCallEmptyArgs,
+		llm.ProtoToolCallInvalidArgs,
+		llm.ProtoBadContentBlock,
+		llm.ProtoDeltaWithoutBlock,
+		llm.ProtoCompletionWithoutResp:
+		return true
+	}
+	return false
+}
+
+// logAIFailure writes a redacted structural diagnostic record to the local
+// runtime log without ever recording API keys, prompts, or raw payloads.
+func (a *App) logAIFailure(stage string, p *settings.AIProvider, model string, err error) {
+	if err == nil {
+		return
+	}
+	category := aiErrText(err)
+	if i := strings.IndexByte(category, ':'); i >= 0 {
+		category = category[:i]
+	}
+	fields := map[string]any{
+		"stage":    stage,
+		"category": category,
+	}
+	if p != nil {
+		if p.ID != "" {
+			fields["provider_id"] = p.ID
+		}
+		if p.Format != "" {
+			fields["format"] = p.Format
+		}
+		if ep := applog.SafeEndpoint(p.BaseURL); ep != "" {
+			fields["endpoint"] = ep
+		}
+	}
+	if model != "" {
+		fields["model"] = model
+	}
+	var pe *llm.ProtocolError
+	if errors.As(err, &pe) {
+		fields["protocol_code"] = pe.Code
+		fields["diag"] = pe.Diag
+	}
+	var api *llm.APIError
+	if errors.As(err, &api) {
+		fields["http_status"] = api.Status
+		if api.Truncated {
+			fields["truncated"] = true
+		}
+		if d := policy.Redact(api.Detail()); d != "" {
+			fields["detail"] = d
+		}
+	}
+	if errors.Is(err, llm.ErrIncompleteResponse) {
+		switch {
+		case errors.Is(err, llm.ErrTokenLimit):
+			fields["incomplete_reason"] = "token_limit"
+		case strings.Contains(err.Error(), "token limit interrupted tool calls"):
+			fields["incomplete_reason"] = "tool_calls_token_limit"
+		default:
+			fields["incomplete_reason"] = "missing_completion"
+		}
+	}
+	var syn *json.SyntaxError
+	if errors.As(err, &syn) {
+		fields["json_syntax_offset"] = syn.Offset
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) {
+		fields["network_timeout"] = netErr.Timeout()
+	}
+	var acpErr *acpFailure
+	if errors.As(err, &acpErr) {
+		fields["acp_stage"] = acpErr.stage
+	}
+	a.logEvent("error", "ai.llm", "request failed", fields)
 }
 
 func appendChunk(items []aiItem, kind, text string) []aiItem {

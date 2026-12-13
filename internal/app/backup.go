@@ -448,6 +448,7 @@ func mergeSettings(cur, in settings.Settings) settings.Settings {
 	out.UIFont, out.TerminalFont = cur.UIFont, cur.TerminalFont
 	out.FilesDual, out.FilesSplit = cur.FilesDual, cur.FilesSplit
 	out.DownloadDir = cur.DownloadDir
+	out.TerminalTransfer.DownloadDir = cur.TerminalTransfer.DownloadDir
 	out.EditorTreeWidth, out.EditorTreeHidden = cur.EditorTreeWidth, cur.EditorTreeHidden
 	// A backup never turns the MCP endpoint on, changes which hosts it
 	// exposes, nor lets it use the keys of this computer: that is asked here.

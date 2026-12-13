@@ -98,21 +98,7 @@ func (a *App) SetLaunchDir(dir string) {
 	if dir == "" {
 		return
 	}
-	a.post(func() {
-		a.launchDirs = append(a.launchDirs, dir)
-		a.openLaunchDirs()
-	})
-}
-
-func (a *App) openLaunchDirs() {
-	if !a.launchReady || a.appLocked() {
-		return
-	}
-	dirs := a.launchDirs
-	a.launchDirs = nil
-	for _, dir := range dirs {
-		a.OpenLocalTerminalAt(dir)
-	}
+	a.queueLaunch(func() { a.OpenLocalTerminalAt(dir) })
 }
 
 // openShellAt opens the shell of id, in dir when set, in a new tab, or

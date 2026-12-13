@@ -13,22 +13,32 @@ SSHYard 是一款原生桌面 SSH / SFTP 客户端，支持 macOS、Windows 和 
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/terminal-ai-assistant.webp" alt="终端与 AI 助手" width="100%"><br>
-      终端与 AI 助手
+      <img src="docs/screenshots/zh/system-monitor.webp" alt="SSHYard：左侧是终端，右侧是系统监控窗格" width="100%"><br>
+      系统监控
     </td>
     <td width="50%" align="center">
-      <img src="docs/sftp-file-manager.webp" alt="SFTP 文件管理" width="100%"><br>
-      SFTP 文件管理
+      <img src="docs/screenshots/zh/general-settings.webp" alt="SSHYard 浅色模式下的通用设置，语言菜单已展开" width="100%"><br>
+      设置
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/system-monitor.webp" alt="系统监控" width="100%"><br>
-      系统监控
+      <img src="docs/screenshots/zh/acp-agents.webp" alt="SSHYard AI 助手设置中的“配置 ACP 智能体”对话框，列出 Claude Code、Codex 和 Grok" width="100%"><br>
+      ACP 智能体
     </td>
     <td width="50%" align="center">
-      <img src="docs/ai-assistant-settings.webp" alt="AI 助手设置" width="100%"><br>
-      AI 助手设置
+      <img src="docs/screenshots/zh/mcp-skill.webp" alt="SSHYard 的 MCP / Skill 设置，包含开放 API、允许的主机、MCP 端点和 Skill" width="100%"><br>
+      MCP / Skill
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/zh/split-workspace.webp" alt="SSHYard 标签页分为两个 SSH 终端、SFTP 文件列表和本地终端" width="100%"><br>
+      分屏
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/zh/terminal-ai-assistant.webp" alt="SSHYard：左侧是终端（其中一个运行 top），右侧 AI 助手正在汇报主机资源使用情况" width="100%"><br>
+      终端与 AI
     </td>
   </tr>
 </table>
@@ -40,12 +50,13 @@ SSHYard 是一款原生桌面 SSH / SFTP 客户端，支持 macOS、Windows 和 
   - 真彩色、宽字符、输入法，以及 tmux、vim、htop 鼠标操作
   - 十套内置配色方案并可导入 `.itermcolors`，支持关键字高亮、行号与时间戳，可调光标、行高和字宽
   - 多种输出编码，可按主机设置；⌘ / Ctrl + 点击打开终端中的网址，⌥ / Alt + 拖动进行矩形块选择
-  - 输入时根据主机的 Shell 历史提示命令，按 → 或 End 采纳，并可列出文件夹中的文件来补全路径
-  - 除 SSH 外还支持 Telnet、串口和本地终端（Windows 可选 PowerShell、CMD、Git Bash 与 WSL）
+  - 输入时根据主机的 Shell 历史提示命令，默认按 → 或 End 采纳，可自定义快捷键，也可列出文件夹中的文件来补全路径
+  - 除 SSH 外还支持 Telnet、RDP 远程桌面、ADB（Android 设备）、串口和本地终端（Windows 可选 PowerShell、CMD、Git Bash 与 WSL）
   - Windows 远程桌面（RDP）直接在标签页或分屏窗格中打开，分辨率随窗格调整，支持剪贴板文本、TLS 与网络级身份验证，可经代理或 SSH 跳板机连接
   - 在 Windows 上也可改用系统自带的“远程桌面连接”打开 RDP 主机，自动带上保存的密码，同样可经代理或跳板机连接
   - 通过 `sshyard --path <文件夹>`，或在 Finder 中对文件夹选择“打开方式 → SSHYard”，在指定文件夹打开本地终端；应用已打开时再次执行会复用现有窗口
   - 同一主机的多个面板共享连接，断线自动重连，网络切换或从睡眠唤醒后立即重连并回到原来的文件夹
+  - 可选的防空闲断开：SSH 或 Telnet 终端在设定时间内没有输入时，在空闲提示符处自动发送回车（或自定义按键），避免 shell 的 `TMOUT` 或堡垒机空闲超时关闭会话；可全局设置，也可按主机设置
 
 - **工作区**
   - 系统监控、进程占用、主机详情、Docker、tmux、快捷指令、历史指令、广播指令和会话日志都是可拖拽窗格，可停靠到任意窗格旁或其他标签页
@@ -63,7 +74,7 @@ SSHYard 是一款原生桌面 SSH / SFTP 客户端，支持 macOS、Windows 和 
   - 传输队列支持暂停、续传和重试，传输期间保持电脑唤醒
 
 - **AI 助手**
-  - 每台主机独立的助手面板，支持执行命令、编辑文件，SSH、Telnet、串口和本地终端均可使用，对话按主机保存
+  - 每台主机独立的助手面板，支持执行命令、编辑文件，SSH、Telnet、ADB、串口和本地终端均可使用，对话按主机保存
   - 接入 AI 服务商，或使用自动检测到的本机 ACP 智能体（Claude Code、Codex、Grok、Gemini CLI 等），可同时添加多个，并选择各自支持的模型与思考等级；操作始终在远程主机上进行
   - 支持粘贴图片和文件作为附件
   - 询问、自动审核、完全允许三种权限模式，可配置审核模型、单轮工具调用上限和请求超时

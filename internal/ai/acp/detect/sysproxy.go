@@ -22,7 +22,9 @@ func systemProxy(ctx context.Context, goos string) map[string]string {
 		}
 		return parseScutil(string(out))
 	case "windows":
-		out, err := exec.CommandContext(ctx, "reg", "query", `HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings`).Output()
+		cmd := exec.CommandContext(ctx, "reg", "query", `HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings`)
+		hideWindow(cmd)
+		out, err := cmd.Output()
 		if err != nil {
 			return nil
 		}

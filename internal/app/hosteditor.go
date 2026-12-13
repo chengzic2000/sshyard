@@ -43,6 +43,13 @@ type hostForm struct {
 	keyPassword, keyPasswordSaved bool
 	// metricsIdx is 0 follow, 1 on, 2 off.
 	metricsIdx int
+	// exitCloseIdx is the host's exit choice, in hostExitCloseModes.
+	exitCloseIdx int
+	// antiIdleIdx is the host's anti-idle choice, in hostAntiIdleModes;
+	// antiIdleSecs and antiIdleSend its interval and input as typed, ""
+	// the setting's.
+	antiIdleIdx                int
+	antiIdleSecs, antiIdleSend string
 	// proxy is the ID chosen in the proxy select ("" none); jumps the
 	// jump chain's host IDs, first hop first; jumpPick the add select
 	proxy    string
@@ -68,6 +75,9 @@ type hostForm struct {
 	// preConnectTimeout its time in seconds as typed, "" the default
 	preConnect, preConnectOrig string
 	preConnectTimeout          string
+	// connectTimeout is how long, in seconds as typed, dialing an SSH or
+	// Telnet host may take (Host.ConnectTimeout), "" the default
+	connectTimeout string
 	// encoding is the output encoding of the host's new terminals
 	// (Host.Encoding)
 	encoding vt.OutputEncoding
@@ -172,9 +182,14 @@ func (a *App) openEditor(h *assets.Host) {
 			f.emoji = h.Icon
 		}
 		f.metricsIdx = metricsIndex(h.Metrics)
+		f.exitCloseIdx = exitCloseIndex(h.ExitClose)
+		f.loadAntiIdle(*h)
 		f.jumps = slices.Clone(h.JumpChain)
 		f.proxy = h.ProxyID
-		f.netOpen = f.proxy != "" || len(f.jumps) > 0
+		if h.ConnectTimeout > 0 {
+			f.connectTimeout = strconv.Itoa(h.ConnectTimeout)
+		}
+		f.netOpen = f.proxy != "" || len(f.jumps) > 0 || f.connectTimeout != ""
 		f.termDir, f.remoteDir, f.localDir = h.TerminalDir, h.RemoteDir, h.LocalDir
 		f.tmux = h.Tmux
 		if h.SSH() && h.Startup {
@@ -293,7 +308,8 @@ func fieldError(m locales.Messages, err error) string {
 		return m.ErrGeneric(secretStoreErrorText(m, err))
 	}
 	label := map[string]string{"name": m.FieldName(), "address": m.FieldHost(), "port": m.FieldPort(),
-		"user": m.FieldUser(), "auth": m.FieldAuth(), "credential": m.FieldAuth(), "device": m.FieldDevice()}[fe.Field]
+		"user": m.FieldUser(), "auth": m.FieldAuth(), "credential": m.FieldAuth(), "device": m.FieldDevice(),
+		"adbDevice": m.FieldAdbDevice()}[fe.Field]
 	switch {
 	case fe.Field == "port":
 		return m.InvalidPort()
@@ -331,9 +347,10 @@ func (a *App) SaveForm(m locales.Messages) bool {
 	if f.addingGroup && !a.addHostGroup(m, f) {
 		return false
 	}
-	// A serial host has no port: its line is its address.
+	// A serial host has no port: its line is its address. An ADB host's
+	// device names its port, if it has one.
 	port, err := 0, error(nil)
-	if f.protocol() != assets.ProtoSerial {
+	if p := f.protocol(); p != assets.ProtoSerial && p != assets.ProtoADB {
 		port, err = strconv.Atoi(strings.TrimSpace(f.port))
 		if err != nil || port < 1 || port > 65535 {
 			f.err = m.InvalidPort()
@@ -343,6 +360,7 @@ func (a *App) SaveForm(m locales.Messages) bool {
 	h := f.orig
 	h.Name, h.Address, h.Port, h.User, h.Group = f.name, f.address, port, f.user, f.group
 	h.Favorite, h.CwdFollow, h.Metrics = f.favorite, f.cwdFollow, metricsMode(f.metricsIdx)
+	h.ExitClose = exitCloseModeAt(f.exitCloseIdx)
 	h.Icon, h.Color = f.icon, f.color
 	f.applyStream(&h)
 	if !f.applyRDP(&h) {
@@ -398,6 +416,19 @@ func (a *App) SaveForm(m locales.Messages) bool {
 		}
 		h.PreConnectTimeout = n
 	}
+	h.ConnectTimeout = 0
+	if t := strings.TrimSpace(f.connectTimeout); (h.SSH() || h.Protocol == assets.ProtoTelnet) && t != "" {
+		n, err := strconv.Atoi(t)
+		if err != nil || n < 1 || n > assets.ConnectMaxTimeout {
+			f.err, f.netOpen = m.ConnectTimeoutInvalid(strconv.Itoa(assets.ConnectMaxTimeout)), true
+			return false
+		}
+		h.ConnectTimeout = n
+	}
+	if msg := f.applyAntiIdle(m, &h); msg != "" {
+		f.err = msg
+		return false
+	}
 	h.OSC52 = osc52CodeFrom(m, f)
 	mode := ""
 	if f.aiIdx >= 0 && f.aiIdx < 4 {
@@ -445,6 +476,7 @@ func (a *App) SaveForm(m locales.Messages) bool {
 		if c.host.ID == h.ID {
 			a.invalidateAI(c)
 			a.refreshMode(c)
+			a.applyIdleSend(c)
 		}
 	}
 	if f.promote != "" {
@@ -509,7 +541,7 @@ func (a *App) editorView(c *ui.Context, m locales.Messages) {
 		sheet(ui.Modal(c, &a.editing, func() {
 			// The form scrolls between the title and the buttons when the
 			// window is too short for it.
-			ui.Column(c).Gap(18).Width(480).Shrink(1).MinHeight(0).Children(func() {
+			ui.Column(c).Gap(18).Width(560).Shrink(1).MinHeight(0).Children(func() {
 				title := m.EditHost()
 				switch {
 				case f.promote != "":
@@ -531,9 +563,9 @@ func (a *App) editorView(c *ui.Context, m locales.Messages) {
 					})
 				})
 				sheetScroll(ui.Scroll(c.Key("f:scroll")).Shrink(1).MinHeight(0)).Children(func() {
-					ui.Form(c, func() {
-						ui.Field(c, m.FieldName(), func() {
-							in := formTextInput(c.Key("f:name"), &f.name).Placeholder("web-01").AutoFocus()
+					sideForm(c, func() {
+						sideField(c, m.FieldName(), func() {
+							in := formTextInput(c.Key("f:name"), &f.name).Placeholder("web-01").Label(m.FieldName()).AutoFocus()
 							if !f.addingGroup {
 								a.editorHold.apply(c, f, in)
 							}
@@ -541,57 +573,47 @@ func (a *App) editorView(c *ui.Context, m locales.Messages) {
 						a.protocolField(c, m, f)
 						proto := f.protocol()
 						if proto == assets.ProtoTelnet {
-							ui.Field(c, "", func() { notice(c, "f:plain", icons.Warning, tok.Warning, m.TelnetPlaintext()) })
+							sideField(c, "", func() { notice(c, "f:plain", icons.Warning, tok.Warning, m.TelnetPlaintext()) })
 						}
 						if proto == assets.ProtoRDP {
-							ui.Field(c, "", func() { ui.Text(c, m.RdpHostHint()).FontSize(theme.Caption).TextColor(tok.TextMuted) })
+							sideField(c, "", func() { ui.Text(c, m.RdpHostHint()).FontSize(theme.Caption).TextColor(tok.TextMuted) })
 						}
-						if proto == assets.ProtoSerial {
+						if proto == assets.ProtoADB {
+							sideField(c, "", func() { ui.Text(c, m.AdbHostHint()).FontSize(theme.Caption).TextColor(tok.TextMuted) })
+						}
+						// An Android device's shell is reached through the adb
+						// server: no user, login or network of its own.
+						isADB := proto == assets.ProtoADB
+						switch proto {
+						case assets.ProtoSerial:
 							a.serialFields(c, m, tok, f)
-						} else {
-							ui.Field(c, m.FieldHost(), func() { formTextInput(c.Key("f:addr"), &f.address).Placeholder("example.com") })
-							ui.Field(c, m.FieldPort(), func() { formTextInput(c.Key("f:port"), &f.port).Width(90) })
+						case assets.ProtoADB:
+							a.adbFields(c, m, tok, f)
+						default:
+							sideField(c, m.FieldHost(), func() { formTextInput(c.Key("f:addr"), &f.address).Placeholder("example.com") })
+							sideField(c, m.FieldPort(), func() { formTextInput(c.Key("f:port"), &f.port).Width(90) })
 						}
 						userHint := "root"
 						if proto == assets.ProtoRDP {
 							userHint = "Administrator"
 						}
-						ui.Field(c, m.FieldUser(), func() { formTextInput(c.Key("f:user"), &f.user).Placeholder(userHint) })
-						ui.Field(c, m.FieldGroup(), func() { a.hostGroupField(c, m, f) })
-						ui.Field(c, m.FieldAppearance(), func() { a.lookFields(c, m, tok, &f.icon, &f.emoji, &f.color, m.AutoIcon(), m.AutoColor()) })
-						ui.Field(c, m.FieldAuth(), func() {
-							if f.auth == "" {
-								f.auth = a.authLabel(m, f.orig)
-							}
-							var labels []string
-							for _, ch := range a.protoAuthChoices(m, proto) {
-								labels = append(labels, ch.label)
-							}
-							labels = append(labels, m.NewCredentialChoice())
-							prev := f.auth
-							if formSelect(c.Key("f:auth"), &f.auth, labels).Label(m.FieldAuth()).Changed() && f.auth == m.NewCredentialChoice() {
-								// The credential sheet replaces the editor, then
-								// comes back with the new credential chosen.
-								f.auth = prev
-								a.openCredForm(nil, f)
-								a.editing = false
-							}
-						})
-						a.hostSecretFields(c, m, tok, f)
-						if proto == assets.ProtoRDP && f.auth == m.AuthManual() {
-							ui.Field(c, "", func() { ui.Text(c, m.RdpManualLoginHint()).FontSize(theme.Caption).TextColor(tok.TextMuted) })
-						} else if proto != assets.ProtoSSH && proto != assets.ProtoRDP && f.auth != m.AuthManual() {
-							ui.Field(c, "", func() { ui.Text(c, m.AutoLoginHint()).FontSize(theme.Caption).TextColor(tok.TextMuted) })
+						if !isADB {
+							sideField(c, m.FieldUser(), func() { formTextInput(c.Key("f:user"), &f.user).Placeholder(userHint) })
 						}
-						if proto != assets.ProtoSerial {
-							ui.Field(c, "", func() {
+						sideField(c, m.FieldGroup(), func() { a.hostGroupField(c, m, f) })
+						sideField(c, m.FieldAppearance(), func() { a.lookFields(c, m, tok, &f.icon, &f.emoji, &f.color, m.AutoIcon(), m.AutoColor()) })
+						if !isADB {
+							a.hostLoginFields(c, m, tok, f, proto)
+						}
+						if proto != assets.ProtoSerial && !isADB {
+							sideField(c, "", func() {
 								ui.Collapsible(c.Key("f:net"), m.Network(), &f.netOpen, func() {
 									a.networkFields(c, m, tok, f)
 								})
 							})
 						}
 						if proto == assets.ProtoSSH {
-							ui.Field(c, "", func() {
+							sideField(c, "", func() {
 								ui.Collapsible(c.Key("f:dirs"), m.DefaultDirs(), &f.dirsOpen, func() {
 									a.dirFields(c, m, tok, f)
 								})
@@ -600,14 +622,14 @@ func (a *App) editorView(c *ui.Context, m locales.Messages) {
 							if fileProtocols[f.fileProtoIdx] != assets.FileSCP {
 								sftpSudoField(c, m, tok, f)
 							}
-							ui.Field(c, m.TmuxAutoAttach(), func() {
+							sideField(c, m.TmuxAutoAttach(), func() {
 								ui.Column(c).Gap(4).FillWidth().Children(func() {
 									formTextInput(c.Key("f:tmux"), &f.tmux).Placeholder(m.TmuxAutoAttachPlaceholder()).Label(m.TmuxAutoAttach()).FillWidth()
 									ui.Text(c, m.TmuxAutoAttachHint()).FontSize(theme.Caption).TextColor(tok.TextMuted)
 								})
 							})
 							a.startupField(c, m, tok, f)
-							ui.Field(c, m.MetricsBar(), func() {
+							sideField(c, m.MetricsBar(), func() {
 								ui.Column(c).Gap(4).Children(func() {
 									formSegmented(c.Key("f:met"), &f.metricsIdx, !a.settings.MetricsEnabled, m.MetricsFollow(), m.MetricsHostOn(), m.MetricsHostOff()).Label(m.MetricsBar())
 									if !a.settings.MetricsEnabled {
@@ -615,10 +637,15 @@ func (a *App) editorView(c *ui.Context, m locales.Messages) {
 									}
 								})
 							})
+							exitCloseField(c, m, f)
+							a.antiIdleField(c, m, tok, f)
 						} else if proto == assets.ProtoRDP {
 							a.rdpFields(c, m, tok, f)
-						} else {
+						} else if !isADB {
 							a.streamTermFields(c, m, tok, f)
+							if proto == assets.ProtoTelnet {
+								a.antiIdleField(c, m, tok, f)
+							}
 						}
 						if proto != assets.ProtoRDP {
 							encodingField(c, m, tok, f)
@@ -628,13 +655,13 @@ func (a *App) editorView(c *ui.Context, m locales.Messages) {
 							sessionLogField(c, m, tok, f)
 							a.transfersField(c, m, tok, f)
 						}
-						ui.Field(c, "", func() {
+						sideField(c, "", func() {
 							ui.Collapsible(c.Key("f:renewal"), m.RenewalSection(), &f.renewOpen, func() {
 								a.renewalFields(c, m, tok, f)
 							})
 						})
 						if proto != assets.ProtoRDP {
-							ui.Field(c, "", func() {
+							sideField(c, "", func() {
 								ui.Collapsible(c.Key("f:adv"), m.Advanced(), &f.advOpen, func() {
 									labels := syncOSC52Label(m, f)
 									ui.Column(c).Gap(6).FillWidth().Margin(8, 0, 0, 0).Children(func() {
@@ -643,11 +670,11 @@ func (a *App) editorView(c *ui.Context, m locales.Messages) {
 									})
 								})
 							})
-							ui.Field(c, "", func() {
+							sideField(c, "", func() {
 								a.aiHostFields(c, m, tok, f, proto == assets.ProtoSSH)
 							})
 						}
-						ui.Field(c, "", func() {
+						sideField(c, "", func() {
 							ui.Column(c).Gap(6).Children(func() {
 								if proto == assets.ProtoSSH {
 									formCheckbox(c.Key("f:cwd"), &f.cwdFollow, m.CwdFollow())
@@ -677,7 +704,7 @@ func (a *App) editorView(c *ui.Context, m locales.Messages) {
 				})
 			})
 		}), tok)
-		if !a.editing && (a.credForm == nil || a.credForm.back != f) && !a.proxyKeeps(f) {
+		if !a.editing && (a.credForm == nil || a.credForm.back != f) && !a.proxyKeeps(f) && !a.snippetVarsKeep(f) {
 			a.form = nil
 		}
 	}
@@ -691,6 +718,35 @@ func (a *App) editorView(c *ui.Context, m locales.Messages) {
 			id := a.deleteID
 			a.runSecretAction(func() error { return a.DeleteHost(id) }, func(err error) { a.toastError(a.inUseText(m, err)) })
 		}
+	}
+}
+
+// hostLoginFields are the editor's login: how the host of proto logs in,
+// the secrets saved for it and what that login does.
+func (a *App) hostLoginFields(c *ui.Context, m locales.Messages, tok theme.Tokens, f *hostForm, proto assets.Protocol) {
+	sideField(c, m.FieldAuth(), func() {
+		if f.auth == "" {
+			f.auth = a.authLabel(m, f.orig)
+		}
+		var labels []string
+		for _, ch := range a.protoAuthChoices(m, proto) {
+			labels = append(labels, ch.label)
+		}
+		labels = append(labels, m.NewCredentialChoice())
+		prev := f.auth
+		if formSelect(c.Key("f:auth"), &f.auth, labels).Label(m.FieldAuth()).Changed() && f.auth == m.NewCredentialChoice() {
+			// The credential sheet replaces the editor, then
+			// comes back with the new credential chosen.
+			f.auth = prev
+			a.openCredForm(nil, f)
+			a.editing = false
+		}
+	})
+	a.hostSecretFields(c, m, tok, f)
+	if proto == assets.ProtoRDP && f.auth == m.AuthManual() {
+		sideField(c, "", func() { ui.Text(c, m.RdpManualLoginHint()).FontSize(theme.Caption).TextColor(tok.TextMuted) })
+	} else if proto != assets.ProtoSSH && proto != assets.ProtoRDP && f.auth != m.AuthManual() {
+		sideField(c, "", func() { ui.Text(c, m.AutoLoginHint()).FontSize(theme.Caption).TextColor(tok.TextMuted) })
 	}
 }
 
@@ -709,6 +765,13 @@ func (a *App) networkFields(c *ui.Context, m locales.Messages, tok theme.Tokens,
 					}
 				}}).Grow(1)
 		})
+		if p := f.protocol(); p == assets.ProtoSSH || p == assets.ProtoTelnet {
+			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, m.ConnectTimeout()).FontSize(theme.Footnote).TextColor(tok.TextMuted).Width(92)
+				formTextInput(c.Key("f:conntimeout"), &f.connectTimeout).Label(m.ConnectTimeout()).
+					Placeholder(strconv.Itoa(int(session.DefaultTimeout / time.Second))).Grow(1)
+			})
+		}
 		// Telnet goes through a proxy only: jump hosts are SSH. A remote
 		// desktop is reached through them too.
 		if p := f.protocol(); p != assets.ProtoSSH && p != assets.ProtoRDP {
@@ -801,7 +864,7 @@ func (a *App) dirFields(c *ui.Context, m locales.Messages, tok theme.Tokens, f *
 // startupField is the commands the host's terminals type each time their
 // shell starts, to which a saved snippet's body can be added.
 func (a *App) startupField(c *ui.Context, m locales.Messages, tok theme.Tokens, f *hostForm) {
-	ui.Field(c, m.StartupCommands(), func() {
+	sideField(c, m.StartupCommands(), func() {
 		ui.Column(c).Gap(6).FillWidth().Children(func() {
 			formTextArea(c.Key("f:startup:"+strconv.Itoa(f.startupGen)), &f.startup).Label(m.StartupCommands()).
 				Placeholder("source ~/.venv/bin/activate").Font(a.termFamily()).FillWidth().Height(72)
@@ -838,16 +901,27 @@ func (a *App) addStartupSnippet(m locales.Messages, f *hostForm, id string) {
 		})
 		return
 	}
-	text, err := a.snippetContent(id)
-	if err != nil {
+	n, ok := a.store.Snippet(id)
+	body, err := a.snippetContent(id)
+	if err != nil || !ok {
 		f.err = m.StartupSnippetUnreadable()
 		return
 	}
-	if strings.TrimSpace(f.startup) != "" {
-		text = strings.TrimRight(f.startup, "\r\n") + "\n" + text
+	// The commands run with no one to ask, so the variables are filled in
+	// as the snippet is added, in a sheet in place of the editor's.
+	to := snippetVarsFor{submit: locales.Messages.SnippetVarsAdd, owner: f,
+		leave: func() { a.editing = false },
+		back:  func() { a.form, a.editing = f, true }}
+	if err := a.fillSnippet(n.Name, body, to, func(text string) error {
+		if strings.TrimSpace(f.startup) != "" {
+			text = strings.TrimRight(f.startup, "\r\n") + "\n" + text
+		}
+		f.startup = text
+		f.startupGen++
+		return nil
+	}); err != nil {
+		f.err = m.StartupSnippetUnreadable()
 	}
-	f.startup = text
-	f.startupGen++
 }
 
 // startupText is the editor's startup commands as saved: one per line,
@@ -886,7 +960,7 @@ func commandChanges(key string, isNew, now, before bool, text, orig string) []ke
 // encodingField is the output encoding the host's new terminals start
 // with; each open terminal still switches its own.
 func encodingField(c *ui.Context, m locales.Messages, tok theme.Tokens, f *hostForm) {
-	ui.Field(c, m.TerminalEncoding(), func() {
+	sideField(c, m.TerminalEncoding(), func() {
 		ui.Column(c).Gap(4).FillWidth().Children(func() {
 			encodings := vt.OutputEncodings()
 			labels := make([]string, len(encodings))
@@ -909,7 +983,7 @@ var fileProtocols = []assets.FileProtocol{assets.FileAuto, assets.FileSFTP, asse
 
 // fileProtocolField is how the host's files panes reach its files.
 func fileProtocolField(c *ui.Context, m locales.Messages, tok theme.Tokens, f *hostForm) {
-	ui.Field(c, m.FileProtocol(), func() {
+	sideField(c, m.FileProtocol(), func() {
 		ui.Column(c).Gap(4).FillWidth().Children(func() {
 			formSegmented(c.Key("f:fproto"), &f.fileProtoIdx, false, m.FileProtocolAuto(), "SFTP", "SCP").Label(m.FileProtocol())
 			hint := []string{m.FileProtocolAutoHint(), m.FileProtocolSftpHint(), m.FileProtocolScpHint()}[f.fileProtoIdx]
@@ -921,7 +995,7 @@ func fileProtocolField(c *ui.Context, m locales.Messages, tok theme.Tokens, f *h
 // sftpSudoField is whether the host's files panes open the files as
 // root, through sudo.
 func sftpSudoField(c *ui.Context, m locales.Messages, tok theme.Tokens, f *hostForm) {
-	ui.Field(c, m.SftpSudo(), func() {
+	sideField(c, m.SftpSudo(), func() {
 		ui.Column(c).Gap(4).FillWidth().Children(func() {
 			formCheckbox(c.Key("f:sudo"), &f.sftpSudo, m.SftpSudoOn())
 			ui.Text(c, m.SftpSudoHint()).FontSize(theme.Caption).TextColor(tok.TextMuted)
@@ -932,7 +1006,7 @@ func sftpSudoField(c *ui.Context, m locales.Messages, tok theme.Tokens, f *hostF
 // sessionLogField is whether the host's terminals are logged as they
 // connect.
 func sessionLogField(c *ui.Context, m locales.Messages, tok theme.Tokens, f *hostForm) {
-	ui.Field(c, m.SessionLogs(), func() {
+	sideField(c, m.SessionLogs(), func() {
 		ui.Column(c).Gap(4).FillWidth().Children(func() {
 			formCheckbox(c.Key("f:log"), &f.sessionLog, m.LogAuto())
 			ui.Text(c, m.LogAutoHint()).FontSize(theme.Caption).TextColor(tok.TextMuted)
@@ -943,11 +1017,11 @@ func sessionLogField(c *ui.Context, m locales.Messages, tok theme.Tokens, f *hos
 // transfersField lets the host's terminals take ZMODEM and trzsz
 // transfers, which the global setting turned off turns off for all.
 func (a *App) transfersField(c *ui.Context, m locales.Messages, tok theme.Tokens, f *hostForm) {
-	ui.Field(c, m.TermXferSection(), func() {
+	sideField(c, m.TermXferSection(), func() {
 		ui.Column(c).Gap(4).FillWidth().Children(func() {
 			formCheckbox(c.Key("f:xfer"), &f.transfers, m.TermXferHost())
 			hint := m.TermXferHostHint()
-			if !a.settings.TerminalTransfers {
+			if !a.settings.AnyTerminalTransferEnabled() {
 				hint = m.TermXferDisabledGlobally()
 			}
 			ui.Text(c, hint).FontSize(theme.Caption).TextColor(tok.TextMuted)

@@ -161,7 +161,7 @@ func TestEditorFolderOps(t *testing.T) {
 	}
 	src, dest := t.TempDir(), t.TempDir()
 	write(t, filepath.Join(src, "up.txt"), "up")
-	a.p.PickFiles = func(string) ([]string, error) { return []string{filepath.Join(src, "up.txt")}, nil }
+	a.p.PickFiles = func(string, ...string) ([]string, error) { return []string{filepath.Join(src, "up.txt")}, nil }
 	a.p.PickFolder = func(string, string) (string, error) { return dest, nil }
 	a.editFile(fc, true, path.Join(root, "a.txt"), 5, false)
 	_, et, ec := openedWindow(t, a, tt, wins, 1)

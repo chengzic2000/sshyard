@@ -68,8 +68,7 @@ type termView struct {
 	// local is a terminal on this computer, whose programs can read its
 	// clipboard themselves (see pasteClipboard).
 	local bool
-	// shortcuts are the shortcuts recorded (settings.Shortcuts), whose
-	// keys the terminal leaves to the app
+	// shortcuts are the recorded app and terminal keys (settings.Shortcuts).
 	shortcuts map[string]string
 	// rightClick is what a right click does (settings.TerminalRightClick)
 	// when no program reads the mouse; copyOnSelect copies a selection as
@@ -1032,38 +1031,24 @@ func (v *termView) appKey(ev ui.InputEvent) {
 // On Windows, uncustomized Ctrl+C / Ctrl+V also keep Ctrl+Shift+C / V.
 func (v *termView) clipboardKey(goos string, k ui.Key, mods ui.Modifiers, cb clipboard) bool {
 	combo := keymap.Combo{Mods: mods, Key: k}
-	copyCombo, copyCustom := termShortcutFor(goos, v.shortcuts, actTermCopy)
-	pasteCombo, pasteCustom := termShortcutFor(goos, v.shortcuts, actTermPaste)
-	copyIt := func(interruptIfEmpty bool) bool {
-		if interruptIfEmpty && !v.selected {
+	id, alias := clipboardAction(goos, v.shortcuts, combo)
+	switch id {
+	case actTermCopy:
+		// With no selection, the Ctrl+Insert alias goes to the program
+		// as in xterm. An explicit Ctrl+Insert binding still takes it.
+		if !v.selected && (alias && k == ui.KeyInsert || mods == ui.Ctrl && k == ui.KeyC) {
 			return false
 		}
 		if s := v.SelectedText(); s != "" {
 			cb.WriteClipboard(s)
 		}
-		v.swallow = typesText(k)
-		return true
-	}
-	pasteIt := func() bool {
+	case actTermPaste:
 		v.pasteClipboard(cb)
-		v.swallow = typesText(k)
-		return true
+	default:
+		return false
 	}
-	switch combo {
-	case copyCombo:
-		return copyIt(combo == (keymap.Combo{Mods: ui.Ctrl, Key: ui.KeyC}))
-	case pasteCombo:
-		return pasteIt()
-	}
-	if goos == "windows" {
-		if !copyCustom && combo == (keymap.Combo{Mods: ui.Ctrl | ui.Shift, Key: ui.KeyC}) {
-			return copyIt(false)
-		}
-		if !pasteCustom && combo == (keymap.Combo{Mods: ui.Ctrl | ui.Shift, Key: ui.KeyV}) {
-			return pasteIt()
-		}
-	}
-	return false
+	v.swallow = typesText(k)
+	return true
 }
 
 // input handles an event; it reports whether it took it.
@@ -1092,12 +1077,10 @@ func (v *termView) inputFor(goos string, ev ui.InputEvent, cb clipboard) bool {
 			case ui.KeyPageDown:
 				v.offset = max(v.offset-max(v.rows-1, 1), 0)
 				return true
-			case ui.KeyInsert:
-				v.pasteClipboard(cb)
-				return true
 			}
 		}
-		if v.suggestKey(ev.Key, mods) {
+		if v.suggestKey(goos, ev.Key, mods) {
+			v.swallow = typesText(ev.Key)
 			return true
 		}
 		if b, ok := EncodeKey(ev.Key, mods, t.Modes()); ok {

@@ -217,24 +217,35 @@ func (l *licenseExchange) alert(p []byte) error {
 		return nil
 	case 4: // ST_RESEND_LAST_MESSAGE
 		if l.last != nil {
-			return l.transport.sendData(l.transport.globalID, l.last)
+			return l.sendPayload(l.last)
 		}
 	}
 	return &Error{Kind: KindLicense, Code: code, Err: fmt.Errorf("RDP licensing failed (error 0x%08x, transition %d)", code, state)}
 }
 
 func (l *licenseExchange) send(kind byte, body []byte) error {
-	if len(body) > 0x7fff-8 {
+	if len(body) > 0x7fff-16 {
 		return malformedLicense("RDP license message is too large")
 	}
-	p := binary.LittleEndian.AppendUint16([]byte{licenseFlag, 0, 0, 0, kind, licensePreamble}, uint16(len(body)+4))
-	p = append(p, body...)
-	if err := l.transport.sendData(l.transport.globalID, p); err != nil {
+	payload := binary.LittleEndian.AppendUint16([]byte{kind, licensePreamble}, uint16(len(body)+4))
+	payload = append(payload, body...)
+	if err := l.sendPayload(payload); err != nil {
 		return err
 	}
 	clear(l.last)
-	l.last = p
+	l.last = payload
 	return nil
+}
+
+func (l *licenseExchange) sendPayload(payload []byte) error {
+	if l.transport.sec != nil && l.transport.sec.encryptLicenseCS {
+		return l.transport.sendEncrypted(l.transport.globalID, secLicensePkt, payload)
+	}
+	p := make([]byte, 4+len(payload))
+	binary.LittleEndian.PutUint16(p, licenseFlag)
+	copy(p[4:], payload)
+	defer clear(p)
+	return l.transport.sendRawData(l.transport.globalID, p)
 }
 
 func licensePacketName(kind byte) string {

@@ -177,7 +177,10 @@ func (a *App) snippetSheets(c *ui.Context, m locales.Messages) {
 						a.snippetGroupField(c, m, f)
 					})
 					ui.Field(c, m.SnippetContent(), func() {
-						formTextArea(c.Key("snippet:content"), &f.content).Label(m.SnippetContent()).Font(a.termFamily()).FillWidth().Height(theme.Space(40))
+						ui.Column(c).FillWidth().Gap(theme.Space(1.5)).Children(func() {
+							formTextArea(c.Key("snippet:content"), &f.content).Label(m.SnippetContent()).Font(a.termFamily()).FillWidth().Height(theme.Space(40))
+							ui.Text(c, snippetVarsNote(m, f.content)).FontSize(theme.Caption).TextColor(tok.TextMuted)
+						})
 					})
 					ui.Row(c).FillWidth().Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
 						formSwitch(c.Key("snippet:enter"), &f.meta.SendEnter).Label(m.SnippetImmediate())
@@ -202,6 +205,7 @@ func (a *App) snippetSheets(c *ui.Context, m locales.Messages) {
 			a.snippets.form = nil
 		}
 	}
+	a.snippetVarsSheet(c, m)
 	if a.snippets.deleting {
 		n, _ := a.store.Snippet(a.snippets.deleteID)
 		if ui.AlertDialog(c, &a.snippets.deleting, m.SnippetDelete(), m.SnippetDeleteConfirm(n.Name), m.Cancel(), m.Delete()) == 1 {
@@ -224,6 +228,13 @@ func snippetErrorText(m locales.Messages, err error) string {
 			stage = m.SnippetStageRollback()
 		}
 		return m.SnippetFailureDetail(stage, snippetErrorText(m, store.err))
+	}
+	var v *assets.SnippetVarError
+	if errors.As(err, &v) {
+		if v.Reason == "required" {
+			return m.RequiredField(v.Name)
+		}
+		return m.SnippetVarInvalid(v.Name)
 	}
 	var field *assets.FieldError
 	if errors.As(err, &field) {

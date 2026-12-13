@@ -22,6 +22,10 @@ func TestSystemRequest(t *testing.T) {
 	if r.Options != want || r.Dial != nil || r.Password != "" {
 		t.Fatalf("request %+v, want %+v and no dial", r, want)
 	}
+	h.RDP = &assets.RDPOptions{Security: "rdp"}
+	if r = a.systemRequest(h, &conn{host: h}); !r.TLS {
+		t.Fatalf("standard RDP options %+v, want CredSSP disabled", r.Options)
+	}
 	h.RDP = nil
 	if r = a.systemRequest(h, &conn{host: h}); r.TLS || r.Width != 0 || !r.Clipboard || r.Admin {
 		t.Fatalf("default options %+v", r.Options)

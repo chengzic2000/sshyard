@@ -20,6 +20,10 @@ func TestRoundTrip(t *testing.T) {
 		{Combo{ui.Super, ui.KeyBracketLeft}, "super+bracketleft"},
 		{Combo{ui.Ctrl, ui.KeyInsert}, "ctrl+insert"},
 		{Combo{ui.Shift, ui.KeyInsert}, "shift+insert"},
+		{Combo{0, ui.KeyTab}, "tab"},
+		{Combo{0, ui.KeyRight}, "right"},
+		{Combo{0, ui.KeyEnd}, "end"},
+		{Combo{ui.Super, ui.KeyRight}, "super+right"},
 	} {
 		if got := tc.c.String(); got != tc.s {
 			t.Errorf("%+v: %q, want %q", tc.c, got, tc.s)

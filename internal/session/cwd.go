@@ -104,8 +104,12 @@ func ShellCwd(ctx context.Context, client *ssh.Client, tag string) (string, erro
 }
 
 // execBody runs body under sh on a channel of its own and returns what it
-// printed, trimmed; found is false when it exited with an error.
+// printed, trimmed; found is false when it exited with an error, or the
+// server is Windows OpenSSH, where sh is not run.
 func execBody(ctx context.Context, client *ssh.Client, body string) (out string, found bool, err error) {
+	if WindowsServer(client) {
+		return "", false, nil
+	}
 	var b bytes.Buffer
 	if err := Exec(ctx, client, "sh -c '"+body+"'", &b, nil); err != nil {
 		var exit *ssh.ExitError

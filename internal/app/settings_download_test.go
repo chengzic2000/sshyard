@@ -62,3 +62,37 @@ func TestChooseDownloadDir(t *testing.T) {
 		})
 	}
 }
+
+func TestChooseTermXferDownloadDir(t *testing.T) {
+	start, chosen := t.TempDir(), t.TempDir()
+	m := locales.In("en")
+	data := t.TempDir()
+	pump := newDispatchPump()
+	a, err := New(Platform{
+		DataDir: data, Secrets: keychain.NewMemory(), Post: pump.post,
+		PickFolder: func(_ string, dir string) (string, error) {
+			if dir != start {
+				t.Errorf("picker opened in %q; want %q", dir, start)
+			}
+			return chosen, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(a.Close)
+	s := a.Settings()
+	s.TerminalTransfer.DownloadDir = start
+	if err := a.ApplySettings(s); err != nil {
+		t.Fatal(err)
+	}
+	a.chooseTermXferDownloadDir(m, a.termXferDownloadsDir())
+	pump.next(t)
+	saved, err := settings.Load(filepath.Join(data, "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Settings().TerminalTransfer.DownloadDir != chosen || saved.TerminalTransfer.DownloadDir != chosen {
+		t.Fatalf("active %q, saved %q; want %q", a.Settings().TerminalTransfer.DownloadDir, saved.TerminalTransfer.DownloadDir, chosen)
+	}
+}

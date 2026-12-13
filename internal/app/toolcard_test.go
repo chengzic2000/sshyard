@@ -1,65 +1,12 @@
 package app
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/Licoy/sshyard/internal/ai/agent"
-	"github.com/Licoy/sshyard/internal/theme"
 	"github.com/Licoy/sshyard/locales"
 )
-
-func TestAIToolCardCollapsed(t *testing.T) {
-	for _, mode := range []theme.Mode{theme.Light, theme.Dark} {
-		t.Run(string(mode), func(t *testing.T) {
-			a, tt := newTestApp(t)
-			a.settings.Theme = mode
-			h := savedHost(t, a, "web", "10.0.0.8")
-			id, err := a.OpenAI(h.ID, openAt{}, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
-			cn := a.conns[id]
-			card := agent.ToolCard{ID: "command", Name: "run_command", Category: "unknown", Command: "df -h", Phase: "open", Verdict: "user", Run: true, Exit: -1}
-			a.onAIEvent(id, agent.Event{Kind: agent.EventTool, Tool: &card})
-			tt.Frame()
-			if tt.HasText("df -h") || tt.HasText("unknown") {
-				t.Fatalf("details visible by default: %q", tt.Texts())
-			}
-			for _, want := range []string{"Run command", "Running", "Approved · You"} {
-				if !tt.HasText(want) {
-					t.Fatalf("missing summary %q in %q", want, tt.Texts())
-				}
-			}
-			mustClick(t, tt, "Show action details")
-			tt.Frame()
-			if !tt.HasText("df -h") || !cn.ai.items[0].open {
-				t.Fatalf("mouse did not expand: %q", tt.Texts())
-			}
-			mustClick(t, tt, "Copy")
-			tt.Frame()
-			if tt.Clipboard() != "df -h" {
-				t.Fatalf("clipboard %q", tt.Clipboard())
-			}
-			card.Phase, card.Exit, card.Output = "done", 1, "disk check failed"
-			a.onAIEvent(id, agent.Event{Kind: agent.EventTool, Tool: &card})
-			tt.Frame()
-			if !cn.ai.items[0].open || !tt.HasText("disk check failed") || !tt.HasText("Failed") {
-				t.Fatalf("update lost details or failure: %q", tt.Texts())
-			}
-			mustClick(t, tt, "Hide action details")
-			tt.Frame()
-			if cn.ai.items[0].open || tt.HasText("df -h") || tt.HasText("disk check failed") || !tt.HasText("Failed") {
-				t.Fatalf("mouse did not collapse: %q", tt.Texts())
-			}
-			card.Exit = 0
-			a.onAIEvent(id, agent.Event{Kind: agent.EventTool, Tool: &card})
-			tt.Frame()
-			if cn.ai.items[0].open || !tt.HasText("Succeeded") {
-				t.Fatalf("update unfolded or lost success: %q", tt.Texts())
-			}
-		})
-	}
-}
 
 func TestAIToolCardStates(t *testing.T) {
 	a, tt := newTestApp(t)
@@ -92,6 +39,40 @@ func TestAIToolCardStates(t *testing.T) {
 		}
 		if tc.card.Verdict == "" && tt.HasText(locales.In("en").AiVerdictReject()) {
 			t.Fatalf("missing verdict shown as rejection: %q", tt.Texts())
+		}
+	}
+}
+
+func TestToolFailureReason(t *testing.T) {
+	long := strings.Repeat("x", 500)
+	for _, tc := range []struct{ text, want string }{
+		{"exit code: 2\nerror: ssh: rejected: connect failed (open failed)\nmore", "error: ssh: rejected: connect failed (open failed)"},
+		{"\n  permission denied  \nread only filesystem", "permission denied"},
+		{"exit code: 1\n", "exit code: 1"},
+		{"", ""},
+		{long + "\nnext", strings.Repeat("x", 200) + "…"},
+	} {
+		if got := toolFailureReason(tc.text); got != tc.want {
+			t.Errorf("toolFailureReason(%.40q) = %q, want %q", tc.text, got, tc.want)
+		}
+	}
+}
+
+func TestToolFailureTextOnlyForFailures(t *testing.T) {
+	m := locales.In("en")
+	for _, tc := range []struct {
+		card agent.ToolCard
+		want string
+	}{
+		{agent.ToolCard{Phase: "done", Exit: 1, Output: "disk check failed"}, "disk check failed"},
+		{agent.ToolCard{Phase: "done", Exit: 1}, m.AiToolFailureNoDetail()},
+		{agent.ToolCard{Phase: "done", Exit: 0, Output: "ok"}, ""},
+		{agent.ToolCard{Phase: "open", Exit: -1, Output: "partial"}, ""},
+		{agent.ToolCard{Phase: "done", Exit: -1, Verdict: "reject", Output: "refused"}, ""},
+		{agent.ToolCard{Phase: "done", Exit: -1, Status: "timeout", Output: "late"}, ""},
+	} {
+		if got := toolFailureText(m, tc.card); got != tc.want {
+			t.Errorf("%+v: %q, want %q", tc.card, got, tc.want)
 		}
 	}
 }

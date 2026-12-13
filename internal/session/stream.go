@@ -69,7 +69,7 @@ func (s *Session) connectStream(open func(cols, rows int) (Stream, error), lg *l
 		return context.Canceled
 	}
 	out := &streamOut{done: make(chan struct{})}
-	in := &serializedInput{WriteCloser: p, enters: &s.enters, userEnters: &s.userEnters}
+	in := &serializedInput{WriteCloser: p, enters: &s.enters, userEnters: &s.userEnters, inAt: &s.inAt}
 	if !s.opts.Local {
 		in.WriteCloser = &streamInput{Stream: p, newline: newline(s.opts.NewLine), echo: s.echoer()}
 		in.reply = p
@@ -120,6 +120,9 @@ func (s *Session) serveStream(ctx context.Context, p Stream) error {
 		// A server that never answers a probe does not take them: it is
 		// not lost for that.
 		go s.keepAlive(kctx, func() error { _, err := pr.Probe(kctx); return err }, true, lost)
+	}
+	if !s.opts.Local {
+		go s.idleLoop(kctx)
 	}
 	var err error
 	select {

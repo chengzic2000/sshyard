@@ -83,6 +83,10 @@ type Client struct {
 	// then between two pieces of it, before it fails with ErrTimeout.
 	// Zero waits as long as the connection lasts.
 	Timeout time.Duration
+	// OnWarning, when set, receives safe structural diagnostics when a
+	// recoverable provider protocol quirk is normalized (such as tool calls
+	// arriving with finish_reason "stop"). It never carries secrets or bodies.
+	OnWarning func(code string, diag ProtocolDiag)
 }
 
 // Message is one chat message. ToolCalls is set on an assistant message
@@ -227,7 +231,7 @@ func (c *Client) Stream(ctx context.Context, req Request, emit func(Event)) (Mes
 		path    string
 		payload []byte
 		err     error
-		read    func(*bufioReader, func(Event)) (Message, error)
+		read    func(*bufioReader, func(Event), streamOpts) (Message, error)
 	)
 	switch c.format() {
 	case FormatResponses:
@@ -239,7 +243,7 @@ func (c *Client) Stream(ctx context.Context, req Request, emit func(Event)) (Mes
 	case FormatTypeSafe:
 		return Message{}, ErrNoChat
 	default:
-		path, read = "/chat/completions", c.readChat
+		path, read = "/chat/completions", c.readChatWith
 		payload, err = c.chatPayload(req)
 	}
 	if err != nil {
@@ -256,11 +260,19 @@ func (c *Client) Stream(ctx context.Context, req Request, emit func(Event)) (Mes
 	if err != nil {
 		return Message{}, w.err(c.readErr(ctx, err))
 	}
-	msg, err := read(br, emit)
+	opts := streamOpts{
+		hasTools:   len(req.Tools) > 0,
+		noReqTools: noRequiredTools(req.Tools),
+		model:      model,
+		status:     resp.StatusCode,
+		ctype:      sanitizeContentType(resp.Header.Get("Content-Type")),
+	}
+	msg, err := read(br, emit, opts)
 	if err == nil && br.r.n > br.r.max {
 		err = ErrTooBig
 	}
 	if err != nil {
+		err = enrichProtocolErr(err, c.format(), model, resp.StatusCode, resp.Header.Get("Content-Type"), br.JSON)
 		return Message{}, w.err(c.readErr(ctx, err))
 	}
 	if msg.Opaque != nil {
@@ -287,29 +299,64 @@ var (
 
 // validateMessage checks a decoded message, whose Finish each format maps
 // to stop, length or tool_calls.
-func validateMessage(msg Message) error {
+func validateMessage(c *Client, msg *Message, diag ProtocolDiag, opts streamOpts) error {
+	diag.Finish = msg.Finish
+	diag.ContentBytes = len(msg.Content)
+	diag.ToolCalls = toolCallDiags(msg.ToolCalls)
 	switch msg.Finish {
 	case "stop":
 		if len(msg.ToolCalls) != 0 {
-			return fmt.Errorf("%w: tools without tool_calls completion", ErrProtocol)
+			if !opts.hasTools {
+				return protocolErr(ProtoToolsWithStop, "tools without tool_calls completion", diag)
+			}
+			if err := checkToolCalls(msg.ToolCalls, diag); err != nil {
+				return err
+			}
+			// Some OpenAI-compatible inference engines finish a complete,
+			// structurally valid tool-call turn with finish_reason "stop".
+			warnDiag := diag
+			warnDiag.Model = opts.model
+			warnDiag.HTTPStatus = opts.status
+			warnDiag.ContentType = opts.ctype
+			c.warn(ProtoToolsWithStop, warnDiag)
+			msg.Finish = "tool_calls"
+			return nil
 		}
 	case "length":
 		if len(msg.ToolCalls) != 0 {
-			return fmt.Errorf("%w: token limit interrupted tool calls", ErrProtocol)
+			// Do not wrap ErrTokenLimit so Client.Test still rejects truncated
+			// tool calls, while user turns report an incomplete response.
+			return fmt.Errorf("%w: token limit interrupted tool calls", ErrIncompleteResponse)
 		}
 		return ErrTokenLimit
 	case "tool_calls":
 		if len(msg.ToolCalls) == 0 {
-			return fmt.Errorf("%w: no completed tools", ErrProtocol)
+			return protocolErr(ProtoNoCompletedTools, "no completed tools", diag)
 		}
 	default:
 		return fmt.Errorf("%w: missing or unsuccessful completion", ErrIncompleteResponse)
 	}
-	ids := make(map[string]bool)
-	for _, tc := range msg.ToolCalls {
+	return checkToolCalls(msg.ToolCalls, diag)
+}
+
+func checkToolCalls(calls []ToolCall, diag ProtocolDiag) error {
+	ids := make(map[string]bool, len(calls))
+	for _, tc := range calls {
+		if strings.TrimSpace(tc.ID) == "" {
+			return protocolErr(ProtoToolCallMissingID, "missing tool call id", diag)
+		}
+		if strings.TrimSpace(tc.Name) == "" {
+			return protocolErr(ProtoToolCallMissingName, "missing tool call name", diag)
+		}
+		if ids[tc.ID] {
+			return protocolErr(ProtoToolCallDuplicateID, "duplicate tool call id", diag)
+		}
 		args := bytes.TrimSpace([]byte(tc.Arguments))
-		if strings.TrimSpace(tc.ID) == "" || strings.TrimSpace(tc.Name) == "" || ids[tc.ID] || len(args) == 0 || args[0] != '{' || !json.Valid(args) {
-			return fmt.Errorf("%w: incomplete tool call", ErrProtocol)
+		if len(args) == 0 {
+			return protocolErr(ProtoToolCallEmptyArgs, "empty tool call arguments", diag)
+		}
+		if args[0] != '{' || !json.Valid(args) {
+			return protocolErr(ProtoToolCallInvalidArgs, "invalid tool call arguments JSON", diag)
 		}
 		ids[tc.ID] = true
 	}

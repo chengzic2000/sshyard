@@ -12,6 +12,7 @@ func (s *Session) activate(run *sessionRun, c *activeConn, p []byte) error {
 	if c.active {
 		return protocolError("duplicate RDP Demand Active PDU")
 	}
+	c.transport.licensed = true
 	s.report(run, c.cfg, StepCapabilities)
 	caps, err := demandActive(p)
 	if err != nil {

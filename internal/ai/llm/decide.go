@@ -81,21 +81,21 @@ func (c *Client) Decide(ctx context.Context, state string, qs []Question) (map[s
 		out, err = readDecisions(b)
 	}
 	if err != nil {
-		return nil, err
+		return nil, enrichProtocolErr(err, c.format(), c.Model, resp.StatusCode, resp.Header.Get("Content-Type"), true)
 	}
 	for _, q := range qs {
 		a, ok := out[q.Name]
 		if !ok {
-			return nil, fmt.Errorf("%w: no answer to %q", ErrProtocol, q.Name)
+			return nil, enrichProtocolErr(protocolErr(ProtoMissingDecisionAnswer, fmt.Sprintf("no answer to %q", q.Name), ProtocolDiag{JSONBody: true}), c.format(), c.Model, resp.StatusCode, resp.Header.Get("Content-Type"), true)
 		}
 		if a.Refused {
 			continue
 		}
 		if len(q.Choices) > 0 && !hasChoice(q.Choices, a.Choice) {
-			return nil, fmt.Errorf("%w: unknown choice for %q", ErrProtocol, q.Name)
+			return nil, enrichProtocolErr(protocolErr(ProtoUnknownDecisionChoice, fmt.Sprintf("unknown choice for %q", q.Name), ProtocolDiag{JSONBody: true}), c.format(), c.Model, resp.StatusCode, resp.Header.Get("Content-Type"), true)
 		}
 		if !unit(a.Probability) || !unit(a.Confidence) {
-			return nil, fmt.Errorf("%w: probability out of range for %q", ErrProtocol, q.Name)
+			return nil, enrichProtocolErr(protocolErr(ProtoInvalidDecisionProb, fmt.Sprintf("probability out of range for %q", q.Name), ProtocolDiag{JSONBody: true}), c.format(), c.Model, resp.StatusCode, resp.Header.Get("Content-Type"), true)
 		}
 	}
 	return out, nil
@@ -151,7 +151,7 @@ func readDecisions(b []byte) (map[string]Answer, error) {
 		} `json:"answers"`
 	}
 	if err := json.Unmarshal(b, &parsed); err != nil {
-		return nil, fmt.Errorf("%w: invalid decision JSON", ErrProtocol)
+		return nil, protocolErr(ProtoInvalidDecisionJSON, "invalid decision JSON", ProtocolDiag{JSONBody: true})
 	}
 	out := map[string]Answer{}
 	for _, a := range parsed.Answers {
@@ -160,7 +160,7 @@ func readDecisions(b []byte) (map[string]Answer, error) {
 			out[a.Name] = Answer{Refused: true}
 		case "predicate":
 			if a.Probability == nil {
-				return nil, fmt.Errorf("%w: predicate without probability", ErrProtocol)
+				return nil, protocolErr(ProtoInvalidDecisionProb, "predicate without probability", ProtocolDiag{JSONBody: true, TopKeys: topJSONKeys(string(b))})
 			}
 			out[a.Name] = Answer{Probability: *a.Probability}
 		case "choice":
@@ -206,14 +206,14 @@ func readSystemOne(b []byte) (map[string]Answer, error) {
 		} `json:"answers"`
 	}
 	if err := json.Unmarshal(b, &parsed); err != nil {
-		return nil, fmt.Errorf("%w: invalid decision JSON", ErrProtocol)
+		return nil, protocolErr(ProtoInvalidDecisionJSON, "invalid decision JSON", ProtocolDiag{JSONBody: true})
 	}
 	out := map[string]Answer{}
 	for name, a := range parsed.Answers {
 		switch a.Type {
 		case "noul":
 			if a.Noul == nil {
-				return nil, fmt.Errorf("%w: yes/no answer without probability", ErrProtocol)
+				return nil, protocolErr(ProtoInvalidDecisionProb, "yes/no answer without probability", ProtocolDiag{JSONBody: true, TopKeys: topJSONKeys(string(b))})
 			}
 			out[name] = Answer{Probability: *a.Noul}
 		case "choice":

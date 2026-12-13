@@ -541,32 +541,44 @@
   },
   "tour": {
     "title": "看看實際效果",
-    "lead": "以下為 SSHYard 深色模式截圖。",
+    "lead": "以下為 SSHYard 深色與淺色模式截圖。",
     "tabs": "截圖",
     "items": [
       {
-        "key": "terminal",
-        "label": "終端機與 AI",
-        "caption": "AI 助理檢查主機的記憶體使用量並以表格回報，終端機就在一旁。",
-        "alt": "SSHYard 視窗：左側是終端機，右側 AI 助理正在回報記憶體使用情況"
-      },
-      {
-        "key": "sftp",
-        "label": "SFTP",
-        "caption": "在終端機旁瀏覽和編輯遠端檔案，傳輸在背景進行。",
-        "alt": "SSHYard 的 SFTP 檔案管理器與終端機並排顯示"
-      },
-      {
         "key": "monitor",
         "label": "系統監視",
-        "caption": "即時檢視已連線主機的 CPU、記憶體、磁碟和網路數據。",
-        "alt": "SSHYard 系統監視，顯示 CPU、記憶體、磁碟和網路圖表"
+        "caption": "在終端機旁的窗格中即時檢視主機的 CPU、記憶體、網路和磁碟，狀態列也有摘要。",
+        "alt": "SSHYard：左側是終端機，右側是系統監視窗格"
       },
       {
-        "key": "settings",
-        "label": "AI 設定",
-        "caption": "選擇 AI 服務和模型、審核模型，以及助理可以自主執行到什麼程度。",
-        "alt": "SSHYard AI 助理設定，列出服務供應商與模型"
+        "key": "general",
+        "label": "設定",
+        "caption": "在英文、簡體中文、繁體中文、韓文和日文之間切換，並設定視窗、系統匣和更新的行為。",
+        "alt": "SSHYard 淺色模式下的一般設定，語言選單已展開"
+      },
+      {
+        "key": "acp",
+        "label": "ACP 代理程式",
+        "caption": "自動偵測本機的 Claude Code、Codex 等 ACP 代理程式，與內建助理一樣使用。",
+        "alt": "SSHYard AI 助理設定中的「設定 ACP 代理程式」對話框，列出 Claude Code、Codex 和 Grok"
+      },
+      {
+        "key": "mcp",
+        "label": "MCP / Skill",
+        "caption": "讓本機的 AI 代理程式透過開放 API、MCP 或 Skill 使用你的主機，憑權杖存取，還可限定允許的主機。",
+        "alt": "SSHYard 的 MCP / Skill 設定，包含開放 API、允許的主機、MCP 端點和 Skill"
+      },
+      {
+        "key": "panes",
+        "label": "分割窗格",
+        "caption": "在一個分頁裡分出多個終端機、SFTP 檔案和本地終端機，拖曳窗格即可調整版面。",
+        "alt": "SSHYard 分頁分為兩個 SSH 終端機、SFTP 檔案清單和本地終端機"
+      },
+      {
+        "key": "terminal",
+        "label": "終端機與 AI",
+        "caption": "終端機裡執行著 top，AI 助理在一旁檢查主機負載和記憶體並以表格回報。",
+        "alt": "SSHYard：左側是終端機（其中一個執行 top），右側 AI 助理正在回報主機資源使用情況"
       }
     ],
     "zoom": "放大截圖",

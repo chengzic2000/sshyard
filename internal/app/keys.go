@@ -103,6 +103,9 @@ func EncodeKey(k ui.Key, mods ui.Modifiers, m vt.Modes) ([]byte, bool) {
 		}
 		return []byte(fmt.Sprintf("\x1b[%d~", n))
 	}
+	if b, ok := enhancedKey(k, mods, m); ok {
+		return b, true
+	}
 	switch k {
 	case ui.KeyEnter:
 		return esc([]byte{'\r'}), true
@@ -182,6 +185,60 @@ func EncodeKey(k ui.Key, mods ui.Modifiers, m vt.Modes) ([]byte, bool) {
 		}
 	}
 	return nil, false
+}
+
+// enhancedCodes are the keys whose modified form the keyboard
+// enhancements report apart, and their code: Enter, Tab and Backspace,
+// which send the same byte with Shift (or Alt on macOS) as without.
+var enhancedCodes = map[ui.Key]int{ui.KeyEnter: 13, ui.KeyTab: 9, ui.KeyBackspace: 127}
+
+// enhancedKey is what a key sends when the program turned on the kitty
+// keyboard protocol (CSI u, Modes.KittyKeys) or xterm's modifyOtherKeys
+// (CSI 27 ; m ; code ~), and false when the legacy encoding is kept:
+// unmodified Enter, Tab and Backspace stay as they are, so a shell left
+// in that mode by a program that crashed still runs commands; Shift+Tab
+// stays CSI Z. The kitty protocol also sends Esc as CSI 27 u, and Ctrl
+// (or Alt as Meta) with a key that types text as CSI code ; m u, the
+// code being the unshifted character.
+func enhancedKey(k ui.Key, mods ui.Modifiers, m vt.Modes) ([]byte, bool) {
+	kitty := m.KittyKeys&vt.KittyDisambiguate != 0
+	if !kitty && m.ModifyOtherKeys == 0 {
+		return nil, false
+	}
+	mod := xtermMods(mods)
+	if code, ok := enhancedCodes[k]; ok {
+		if mod == 1 || mods == ui.Shift && k == ui.KeyTab {
+			return nil, false
+		}
+		if kitty {
+			return []byte(fmt.Sprintf("\x1b[%d;%du", code, mod)), true
+		}
+		return []byte(fmt.Sprintf("\x1b[27;%d;%d~", mod, code)), true
+	}
+	if !kitty {
+		return nil, false
+	}
+	if k == ui.KeyEscape {
+		if mod == 1 {
+			return []byte("\x1b[27u"), true
+		}
+		return []byte(fmt.Sprintf("\x1b[27;%du", mod)), true
+	}
+	if !altIsMeta {
+		// Option types characters on macOS.
+		mods &^= ui.Alt
+	}
+	if mods&(ui.Ctrl|ui.Alt) == 0 {
+		return nil, false
+	}
+	r := letterOf(k)
+	if p, ok := printable[k]; ok {
+		r = p[0]
+	}
+	if r == 0 {
+		return nil, false
+	}
+	return []byte(fmt.Sprintf("\x1b[%d;%du", r, xtermMods(mods))), true
 }
 
 // pasteBytes is what pasting text sends: newlines as Enter, wrapped in

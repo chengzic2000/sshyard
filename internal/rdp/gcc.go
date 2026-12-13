@@ -20,7 +20,11 @@ func clientGCC(cfg Config, selected uint32, names []string) []byte {
 		cluster := binary.LittleEndian.AppendUint32(nil, redirectedSessionIDValid|redirectionVersion4)
 		blocks = append(blocks, gccBlock(0xc004, append(cluster, 0, 0, 0, 0))...)
 	}
-	blocks = append(blocks, gccBlock(0xc002, make([]byte, 8))...) // TLS carries transport security.
+	sec := make([]byte, 8)
+	if selected == protocolRDP {
+		binary.LittleEndian.PutUint32(sec, rdpSupportedEncMethods)
+	}
+	blocks = append(blocks, gccBlock(0xc002, sec)...)
 	network := binary.LittleEndian.AppendUint32(nil, uint32(len(names)))
 	for _, name := range names {
 		var channel [8]byte
@@ -88,12 +92,16 @@ func gccBlock(kind uint16, p []byte) []byte {
 }
 
 type serverGCC struct {
-	globalID uint16
-	ids      []uint16
-	skipJoin bool
+	globalID     uint16
+	ids          []uint16
+	skipJoin     bool
+	encMethod    uint32
+	encLevel     uint32
+	serverRandom [32]byte
+	serverCert   []byte
 }
 
-func parseServerGCC(p []byte, requested uint32, maxChannels int) (serverGCC, error) {
+func parseServerGCC(p []byte, protocol, requested uint32, maxChannels int) (serverGCC, error) {
 	p, err := serverGCCBlocks(p)
 	if err != nil {
 		return serverGCC{}, err
@@ -125,8 +133,31 @@ func parseServerGCC(p []byte, requested uint32, maxChannels int) (serverGCC, err
 			if len(b) < 8 {
 				return s, protocolError("invalid GCC server security data")
 			}
-			if method := le.Uint32(b); method != 0 || le.Uint32(b[4:]) != 0 {
-				return s, securityError(method, "unexpected standard RDP encryption inside TLS")
+			method, level := le.Uint32(b), le.Uint32(b[4:])
+			if protocol != protocolRDP {
+				if method != 0 || level != 0 {
+					return s, securityError(method, "unexpected standard RDP encryption inside TLS")
+				}
+			} else {
+				if !validRDPEncryption(method, level) {
+					if method == 0 || level == 0 {
+						return s, securityError(method, "server offered unencrypted standard RDP security")
+					}
+					if method == encMethodFIPS || level == encLevelFIPS {
+						return s, securityError(method, "FIPS standard RDP encryption is unsupported")
+					}
+					return s, securityError(method, "unsupported standard RDP encryption method or level")
+				}
+				if len(b) < 16 {
+					return s, protocolError("truncated GCC standard RDP security data")
+				}
+				randLen, certLen := le.Uint32(b[8:]), le.Uint32(b[12:])
+				if randLen != 32 || certLen == 0 || uint64(len(b)) != 16+uint64(randLen)+uint64(certLen) {
+					return s, protocolError("invalid GCC standard RDP security random or certificate length")
+				}
+				s.encMethod, s.encLevel = method, level
+				copy(s.serverRandom[:], b[16:48])
+				s.serverCert = bytes.Clone(b[48:])
 			}
 		case 0x0c03: // SC_NET
 			s.globalID, s.ids, err = gccServerChannels(b, maxChannels)

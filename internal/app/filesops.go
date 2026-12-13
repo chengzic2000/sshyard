@@ -78,6 +78,18 @@ type conflictAsk struct {
 	// client), fromName its host's name.
 	from     func(context.Context) (*sftpsvc.Client, error)
 	fromName string
+	// allowAllUnsafe and allowUnsafeDirs record remote folders approved
+	// for writing despite being world-writable without the sticky bit.
+	allowAllUnsafe  bool
+	allowUnsafeDirs map[string]bool
+}
+
+// unsafeDstAsk confirms a planned upload or relay whose destination includes
+// world-writable non-sticky remote folders (such as 0777).
+type unsafeDstAsk struct {
+	ask      *conflictAsk
+	dirs     []string
+	remember bool
 }
 
 // left is how many files already there are not yet answered for.
@@ -119,7 +131,7 @@ func (a *App) fileEntries(cn *conn, remote bool, m locales.Messages) []menuEntry
 		}
 		if remote {
 			label := m.Download()
-			if !a.settings.FilesDual {
+			if !a.settings.FilesDual || fs.local.drivesView {
 				label = m.DownloadTo()
 			}
 			out = append(out, menuEntry{Icon: icons.Download, Label: label, Disabled: off, Do: func() { a.downloadTo(cn, paths, m) }})
@@ -169,7 +181,7 @@ func (a *App) folderEntries(cn *conn, remote bool, m locales.Messages) []menuEnt
 				sd.chosen.Add(e.Name)
 			}
 		}},
-		{Icon: icons.Refresh, Label: m.Refresh(), Disabled: off, Do: func() { a.listAgain(cn, remote) }},
+		{Icon: icons.Refresh, Label: m.Refresh(), Disabled: off && fs.remote.openErr == nil, Do: func() { a.listAgain(cn, remote) }},
 		a.hiddenEntry(m),
 	}
 }
@@ -201,7 +213,7 @@ func (a *App) pasteFrom(cn *conn, remote bool) (*conn, bool) {
 	}
 	from := a.conns[k.pane]
 	switch {
-	case remote && cn.fs.remote.client == nil, !remote && cn.fs.local.dir == "":
+	case remote && cn.fs.remote.client == nil, !remote && (cn.fs.local.drivesView || cn.fs.local.dir == ""):
 		return nil, false
 	case !k.remote:
 		return from, true
@@ -265,6 +277,8 @@ func (a *App) doAsk(cn *conn, ask *nameAsk) error {
 	case askNewFile:
 		if ask.remote {
 			_, err = c.CreateFile(fs.remote.dir, ask.value)
+		} else if fs.local.drivesView || fs.local.dir == "" {
+			err = errLocalDirNotDir
 		} else {
 			_, err = sftpsvc.CreateLocalFile(fs.local.dir, ask.value)
 		}
@@ -400,6 +414,74 @@ func (a *App) deleteView(c *ui.Context, cn *conn, m locales.Messages) {
 	}
 }
 
+func (a *App) approveUnsafeDst(cn *conn, u *unsafeDstAsk) {
+	fs := cn.fs
+	next := u.ask
+	if next.allowUnsafeDirs == nil {
+		next.allowUnsafeDirs = map[string]bool{}
+	}
+	if u.remember && fs.trustedUnsafeDirs == nil {
+		fs.trustedUnsafeDirs = map[string]bool{}
+	}
+	for _, d := range u.dirs {
+		next.allowUnsafeDirs[d] = true
+		if u.remember {
+			fs.trustedUnsafeDirs[d] = true
+		}
+	}
+	fs.unsafeDst, fs.unsafeDstOpen = nil, false
+	a.resolveConflicts(cn, next)
+}
+
+func (a *App) unsafeDstView(c *ui.Context, cn *conn, m locales.Messages) {
+	fs := cn.fs
+	u := fs.unsafeDst
+	if u == nil {
+		return
+	}
+	tok := currentTokens(c)
+	confirmed := false
+	sheet(ui.Modal(c.Key("unsafedst"), &fs.unsafeDstOpen, func() {
+		ui.Column(c).Gap(14).Width(440).Children(func() {
+			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+				softTile(c, icons.Warning, tok.Warning, 30)
+				ui.Text(c, m.UnsafeUploadTitle()).FontSize(theme.Title3).FontWeight(600).Shrink(1)
+			})
+			msg := m.UnsafeUploadMessage(shownName(u.dirs[0]))
+			rememberLabel := m.UnsafeUploadRememberOne()
+			if len(u.dirs) > 1 {
+				msg = m.UnsafeUploadMessageMany(shownName(u.dirs[0]), strconv.Itoa(len(u.dirs)-1))
+				rememberLabel = m.UnsafeUploadRememberMany()
+			}
+			ui.Text(c, msg).Wrap()
+			ui.Text(c, m.UnsafeUploadAdvice()).FontSize(theme.Footnote).TextColor(tok.TextMuted).Wrap()
+			formCheckbox(c.Key("remember"), &u.remember, rememberLabel)
+			proceed := m.UnsafeUploadProceed()
+			if u.ask.dir == sftpsvc.Relay {
+				proceed = m.UnsafeCopyProceed()
+			}
+			ui.Row(c).Gap(8).Margin(4, 0, 0, 0).Children(func() {
+				ui.Spacer(c)
+				if pill(c, m.Cancel(), false, false, false) {
+					fs.unsafeDstOpen = false
+				}
+				if pill(c, proceed, true, false, false) {
+					confirmed = true
+					a.approveUnsafeDst(cn, u)
+				}
+			})
+		})
+	}), tok)
+	if !fs.unsafeDstOpen && !confirmed {
+		fs.unsafeDst = nil
+		if u.ask.dir != sftpsvc.Upload {
+			fs.skipped = nil
+		} else {
+			fs.uploadSkipped = nil
+		}
+	}
+}
+
 func (a *App) conflictView(c *ui.Context, cn *conn, m locales.Messages) {
 	fs := cn.fs
 	ask := fs.conflict
@@ -452,6 +534,8 @@ func (a *App) conflictView(c *ui.Context, cn *conn, m locales.Messages) {
 		fs.conflict = nil // canceled: nothing of the plan is queued
 		if ask.dir != sftpsvc.Upload {
 			fs.skipped = nil // nor is what it left out of interest
+		} else {
+			fs.uploadSkipped = nil
 		}
 	}
 }
@@ -718,6 +802,8 @@ func (a *App) planningView(c *ui.Context, cn *conn, tok theme.Tokens, m locales.
 			cn.fs.planning = nil
 			if run.dir != sftpsvc.Upload {
 				cn.fs.skipped = nil // as when its question is canceled
+			} else {
+				cn.fs.uploadSkipped = nil
 			}
 		}
 	})
@@ -805,6 +891,44 @@ func (a *App) skippedView(c *ui.Context, cn *conn, tok theme.Tokens, m locales.M
 		})
 		if (IconButton{Icon: icons.Close, Label: m.DismissSkipped(), Size: Small}).Clicked(c, "dismissskipped") {
 			cn.fs.skipped = nil
+		}
+	})
+}
+
+// uploadSkippedView is the notice of what the last folder upload left
+// out by the upload filters (system files, .gitignore): how many, and the
+// paths when opened.
+func (a *App) uploadSkippedView(c *ui.Context, cn *conn, tok theme.Tokens, m locales.Messages) {
+	sk := cn.fs.uploadSkipped
+	if len(sk) == 0 {
+		return
+	}
+	col := tok.Accent
+	ui.Row(c.Key("uploadskipped")).FillWidth().Padding(6, 8, 6, 12).Gap(8).AlignItems(ui.Start).
+		Radius(theme.RadiusControl).Background(col.Alpha(0.12)).Border(1, col.Alpha(0.22)).Children(func() {
+		ui.Icon(c, icons.Info.SVG).Size(14, 14).Shrink(0).TextColor(col).Margin(3, 0, 0, 0)
+		ui.Column(c).Grow(1).Shrink(1).Gap(2).Children(func() {
+			ui.Text(c, m.UploadSkipped(strconv.Itoa(len(sk)))).FontSize(theme.Footnote)
+			if !cn.fs.uploadSkippedOpen {
+				return
+			}
+			gutterScroll(c, ui.Scroll(c.Key("uploadskippedlist")).MaxHeight(theme.Space(30)).FillWidth()).Children(func() {
+				ui.Column(c).FillWidth().Gap(2).Children(func() {
+					for _, s := range sk {
+						ui.Text(c, shownName(s)).FontSize(theme.Footnote).TextColor(tok.TextMuted).Selectable()
+					}
+				})
+			})
+		})
+		ic, label := icons.Collapse, m.ShowUploadSkipped()
+		if cn.fs.uploadSkippedOpen {
+			ic, label = icons.Expand, m.HideUploadSkipped()
+		}
+		if (IconButton{Icon: ic, Label: label, Size: Small, Active: cn.fs.uploadSkippedOpen}).Clicked(c, "toggleuploadskipped") {
+			cn.fs.uploadSkippedOpen = !cn.fs.uploadSkippedOpen
+		}
+		if (IconButton{Icon: icons.Close, Label: m.DismissSkipped(), Size: Small}).Clicked(c, "dismissuploadskipped") {
+			cn.fs.uploadSkipped, cn.fs.uploadSkippedOpen = nil, false
 		}
 	})
 }

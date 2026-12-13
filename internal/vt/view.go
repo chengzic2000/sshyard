@@ -58,6 +58,7 @@ func (t *Terminal) SnapshotInto(s *Snapshot, offset int) {
 		Modes: t.modes,
 	}
 	s.Modes.AltScreen = t.altActive
+	s.Modes.KittyKeys = t.kittyKeys()
 	s.First = t.firstLine() + t.historyLen() - t.rows - offset
 	if cap(lines) < t.rows {
 		lines = make([]Line, t.rows)

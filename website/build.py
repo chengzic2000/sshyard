@@ -52,14 +52,15 @@ class Lang:
     hreflang: tuple[str, ...]  # every hreflang value that points here
     og_locale: str
     font: str  # Source Han Sans region for the Open Graph images
+    shots: str  # docs/screenshots/<shots>/: the app language the screenshots show
 
 
 LANGS = [
-    Lang("en", "", ("en",), "en_US", "CN"),
-    Lang("zh-Hans", "zh-hans", ("zh-Hans", "zh-CN", "zh-SG"), "zh_CN", "CN"),
-    Lang("zh-Hant", "zh-hant", ("zh-Hant", "zh-TW", "zh-HK"), "zh_TW", "TW"),
-    Lang("ja", "ja", ("ja",), "ja_JP", "JP"),
-    Lang("ko", "ko", ("ko",), "ko_KR", "KR"),
+    Lang("en", "", ("en",), "en_US", "CN", "en"),
+    Lang("zh-Hans", "zh-hans", ("zh-Hans", "zh-CN", "zh-SG"), "zh_CN", "CN", "zh"),
+    Lang("zh-Hant", "zh-hant", ("zh-Hant", "zh-TW", "zh-HK"), "zh_TW", "TW", "zh"),
+    Lang("ja", "ja", ("ja",), "ja_JP", "JP", "en"),
+    Lang("ko", "ko", ("ko",), "ko_KR", "KR", "en"),
 ]
 DEFAULT = LANGS[0]
 
@@ -103,12 +104,15 @@ INSTALLERS = ("mac_arm64", "mac_amd64", "win_setup", "win_portable", "win_setup_
 OPTIONAL = {"win_setup_arm64", "win_portable_arm64", "linux_deb_arm64", "linux_tar_arm64"}
 PLATFORM_ICONS = {"macos": "apple-line", "windows": "windows-line", "linux": "ubuntu-line"}
 
-# Screenshots from docs/, keyed as tour.items[].key, and the widths made.
+# Screenshots from docs/screenshots/<Lang.shots>/, keyed as tour.items[].key,
+# and the widths made.
 SHOTS = {
-    "terminal": "terminal-ai-assistant",
-    "sftp": "sftp-file-manager",
     "monitor": "system-monitor",
-    "settings": "ai-assistant-settings",
+    "general": "general-settings",
+    "acp": "acp-agents",
+    "mcp": "mcp-skill",
+    "panes": "split-workspace",
+    "terminal": "terminal-ai-assistant",
 }
 SHOT_WIDTHS = (960, 1600, 2400)
 
@@ -310,20 +314,28 @@ def fingerprint(out: Path, rel: str, data: bytes) -> str:
     return name
 
 
+def shot_path(variant: str, key: str) -> Path:
+    return REPO / "docs" / "screenshots" / variant / f"{SHOTS[key]}.webp"
+
+
 def build_screenshots(out: Path) -> dict:
+    """{variant: {key: shot}} for every Lang.shots variant."""
     shots = {}
     (out / "img").mkdir(parents=True, exist_ok=True)
-    for key, name in SHOTS.items():
-        src = Image.open(REPO / "docs" / f"{name}.webp")
-        w, h = src.size
-        widths = [x for x in SHOT_WIDTHS if x < w] + [w]
-        srcset = []
-        for width in widths:
-            file = f"img/{name}-{width}.webp"
-            img = src if width == w else src.resize((width, round(h * width / w)), Image.LANCZOS)
-            img.save(out / file, "WEBP", quality=82, method=4)
-            srcset.append((file, width))
-        shots[key] = {"srcset": srcset, "width": w, "height": h, "src": srcset[min(1, len(srcset) - 1)][0]}
+    for variant in dict.fromkeys(l.shots for l in LANGS):
+        shots[variant] = {}
+        for key, name in SHOTS.items():
+            src = Image.open(shot_path(variant, key))
+            w, h = src.size
+            widths = [x for x in SHOT_WIDTHS if x < w] + [w]
+            srcset = []
+            for width in widths:
+                file = f"img/{name}-{variant}-{width}.webp"
+                img = src if width == w else src.resize((width, round(h * width / w)), Image.LANCZOS)
+                img.save(out / file, "WEBP", quality=82, method=4)
+                srcset.append((file, width))
+            shots[variant][key] = {"srcset": srcset, "width": w, "height": h,
+                                   "src": srcset[min(1, len(srcset) - 1)][0]}
     return shots
 
 
@@ -422,16 +434,15 @@ class Site:
     def build_og(self) -> dict:
         images = {}
         (self.out / "og").mkdir()
-        shot = REPO / "docs" / f"{SHOTS['terminal']}.webp"
         logo = REPO / "resources" / "icon.png"
         for lang in LANGS:
             t = self.cats[lang.code]
             v = self.values(lang)
             platforms = " · ".join(t["download"]["platforms"][p]["name"] for p in PLATFORMS)
             specs = {
-                "home": (t["meta"]["og_title"], t["meta"]["description"], shot),
+                "home": (t["meta"]["og_title"], t["meta"]["description"], shot_path(lang.shots, "terminal")),
                 "download": ([t["download"]["title"]], fill(t["download"]["version"], **v),
-                             REPO / "docs" / f"{SHOTS['sftp']}.webp"),
+                             shot_path(lang.shots, "panes")),
             }
             for kind, (title, sub, image) in specs.items():
                 rel = f"og/{kind}-{lang.code}.png"
@@ -498,7 +509,7 @@ class Site:
             "lang_url": lambda l, p=page: self.path(p, l),
             "og_image": self.og[(lang.code, "home" if page.key == "home" else "download")],
             "og_locales": [l.og_locale for l in LANGS if l != lang],
-            "css": self.css, "js": self.js, "shots": self.shots, "verify": self.verify,
+            "css": self.css, "js": self.js, "shots": self.shots[lang.shots], "verify": self.verify,
             "ai_brands": self.ai_brands,
             "markdown": self.file(f"{lang.prefix + '/' if lang.prefix else ''}index.md") if page.key == "home" else None,
             "jsonld": Markup(script_json(self.jsonld(lang, page, title, desc))),
@@ -519,7 +530,7 @@ class Site:
             release=self.release, title=t["meta"]["notfound_title"], description=t["notfound"]["text"],
             canonical=None, alternates=[], url=lambda key, l=lang: self.path(key, l), file=self.file,
             lang_url=lambda l: self.path("home", l), og_image=self.og[(lang.code, "home")], og_locales=[],
-            css=self.css, js=self.js, shots=self.shots, verify=[], markdown=None, jsonld=None,
+            css=self.css, js=self.js, shots=self.shots[lang.shots], verify=[], markdown=None, jsonld=None,
             site_data=self.site_data(lang, page), notfound=Markup(script_json(notfound)),
         )
         (self.out / "404.html").write_text(html, "utf-8")
@@ -549,7 +560,7 @@ class Site:
             "isAccessibleForFree": True,
             "license": LICENSE_URL,
             "image": self.abs(self.file("icon-512.png")),
-            "screenshot": [self.abs(self.file(s["srcset"][-1][0])) for s in self.shots.values()],
+            "screenshot": [self.abs(self.file(s["srcset"][-1][0])) for s in self.shots[lang.shots].values()],
             "featureList": [f"{f['title']}: {f['text']}" for f in t["features"]["items"]],
             "inLanguage": [l.code for l in LANGS],
             "author": {"@id": f"{AUTHOR}#person"},

@@ -8,6 +8,7 @@ import (
 
 	"github.com/Licoy/sshyard/internal/keymap"
 	"github.com/Licoy/sshyard/internal/layout"
+	"github.com/Licoy/sshyard/internal/settings"
 	"github.com/Licoy/sshyard/internal/theme"
 	"github.com/Licoy/sshyard/internal/vt"
 	"github.com/Licoy/sshyard/locales"
@@ -423,5 +424,49 @@ func TestClearScreenShortcut(t *testing.T) {
 		if ac.def != (keymap.Combo{Mods: ui.Ctrl | ui.Shift | ui.Alt, Key: ui.KeyK}) {
 			t.Errorf("default %v, want Ctrl+Shift+Alt+K", ac.def)
 		}
+	}
+}
+
+// TestToggleSidebarShortcut hides and shows the main window's sidebar and
+// saves it, leaves it alone in the settings and in another window, and
+// gives a recorded key to the app.
+func TestToggleSidebarShortcut(t *testing.T) {
+	a, _ := newTestApp(t)
+	saved := func() bool {
+		s, err := settings.Load(filepath.Join(a.p.DataDir, "settings.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.SidebarHidden
+	}
+	a.runAction(actSidebar)
+	if !a.settings.SidebarHidden || !saved() {
+		t.Fatal("the shortcut did not hide and save the sidebar")
+	}
+	a.runAction(actSidebar)
+	if a.settings.SidebarHidden || saved() {
+		t.Fatal("the shortcut did not show the sidebar again")
+	}
+
+	a.openSettings(a.prefNow())
+	a.runAction(actSidebar)
+	if a.settings.SidebarHidden {
+		t.Fatal("the settings, which always show their sidebar, changed it")
+	}
+	a.closeSettings()
+
+	leave := a.enter(a.NewWindow())
+	a.runAction(actSidebar)
+	leave()
+	if a.settings.SidebarHidden {
+		t.Fatal("a window without the sidebar changed it")
+	}
+
+	if !isAppShortcut(nil, ui.KeyS, aiMods) {
+		t.Fatal("the default must reach the app")
+	}
+	rec := keymap.Combo{Mods: shortcutMods(runtime.GOOS, false) | ui.Alt, Key: ui.KeyB}
+	if !isAppShortcut(map[string]string{actSidebar: rec.String()}, rec.Key, rec.Mods) {
+		t.Fatal("the recorded shortcut must reach the app")
 	}
 }

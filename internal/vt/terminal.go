@@ -42,7 +42,18 @@ type Modes struct {
 	// the other way round from xterm. It is the terminal's, set with
 	// SetBackspaceBS, which no program changes.
 	BackspaceBS bool
+	// KittyKeys are the kitty keyboard protocol flags in effect on the
+	// screen shown (CSI > flags u), only those the terminal supports
+	// (KittyDisambiguate).
+	KittyKeys int
+	// ModifyOtherKeys is xterm's modifyOtherKeys level (CSI > 4 ; n m).
+	ModifyOtherKeys int
 }
+
+// KittyDisambiguate is the kitty keyboard protocol flag that sends keys
+// with modifiers, and Esc, as CSI u, so Shift+Enter differs from Enter.
+// It is the only one supported.
+const KittyDisambiguate = 1
 
 // PromptSignal summarizes the prompt and command signals observed from
 // shell integration (OSC 133), primary-screen bracketed paste (?2004h/l)
@@ -53,6 +64,7 @@ type PromptSignal struct {
 	PromptSeq    uint64 // OSC 133;A count
 	CmdStartSeq  uint64 // OSC 133;C count
 	CmdDoneSeq   uint64 // OSC 133;D count
+	CmdRunning   bool   // the last OSC 133 mark was C: a command runs
 	HasExitCode  bool
 	ExitCode     int
 	PasteSeen    bool   // primary screen ever enabled ?2004h
@@ -71,6 +83,8 @@ type cursor struct {
 
 type screen struct {
 	lines []Line
+	// keys is the screen's kitty keyboard flags stack, the top in effect.
+	keys []int
 }
 
 // Terminal is a terminal emulator. Write feeds it the output of a
@@ -113,6 +127,7 @@ type Terminal struct {
 	promptSeq    uint64
 	cmdStartSeq  uint64
 	cmdDoneSeq   uint64
+	cmdRunning   bool // the last OSC 133 mark was C
 	hasExitCode  bool
 	exitCode     int
 	pasteSeen    bool
@@ -298,6 +313,7 @@ func (t *Terminal) PromptSignal() PromptSignal {
 		PromptSeq:    t.promptSeq,
 		CmdStartSeq:  t.cmdStartSeq,
 		CmdDoneSeq:   t.cmdDoneSeq,
+		CmdRunning:   t.cmdRunning,
 		HasExitCode:  t.hasExitCode,
 		ExitCode:     t.exitCode,
 		PasteSeen:    t.pasteSeen,
@@ -313,6 +329,7 @@ func (t *Terminal) Modes() Modes {
 	defer t.mu.Unlock()
 	m := t.modes
 	m.AltScreen = t.altActive
+	m.KittyKeys = t.kittyKeys()
 	m.LinuxKeys = t.linuxKeys
 	m.BackspaceBS = t.bsKey
 	return m

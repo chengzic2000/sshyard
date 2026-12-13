@@ -278,7 +278,7 @@ func (a *App) matchEntries(cn *conn, remote bool, mt sftpsvc.Match, m locales.Me
 	}
 	if remote {
 		label := m.Download()
-		if !a.settings.FilesDual {
+		if !a.settings.FilesDual || fs.local.drivesView {
 			label = m.DownloadTo()
 		}
 		out = append(out, menuEntry{Icon: icons.Download, Label: label, Disabled: off, Do: func() { a.downloadTo(cn, []string{p}, m) }})

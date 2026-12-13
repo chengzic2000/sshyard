@@ -58,7 +58,7 @@ func (a *App) termTypeRow(c *ui.Context, m locales.Messages, tok theme.Tokens, s
 // termTypeField is the TERM the host's new terminals report: the
 // setting's, a preset, or custom text the save checks.
 func (a *App) termTypeField(c *ui.Context, m locales.Messages, tok theme.Tokens, f *hostForm) {
-	ui.Field(c, m.TermType(), func() {
+	sideField(c, m.TermType(), func() {
 		ui.Column(c).Gap(4).FillWidth().Children(func() {
 			global := cmp.Or(a.settings.TerminalType, session.DefaultTerm)
 			follow := m.TermTypeFollow(global)

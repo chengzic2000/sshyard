@@ -42,6 +42,7 @@ func platform() app.Platform {
 	return app.Platform{
 		Post:           postUI,
 		ResolveStorage: storagePaths,
+		InstallStdLog:  true,
 		Version:        mygo.App.Version(),
 		Storage:        storage,
 		CacheDir:       cacheDir,
@@ -53,15 +54,23 @@ func platform() app.Platform {
 		CopySecret: func(text string) error {
 			return mygo.Clipboard.Write(transfer.TextData(text), mygo.ClipboardOptions{Concealed: true})
 		},
-		PickFile: func(title string) (string, error) {
-			paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: title, ShowHiddenFiles: true})
+		PickFile: func(title string, extensions ...string) (string, error) {
+			var filters []mygo.FileFilter
+			if len(extensions) > 0 {
+				filters = []mygo.FileFilter{{Name: title, Extensions: extensions}}
+			}
+			paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: title, Filters: filters, ShowHiddenFiles: true})
 			if err != nil || len(paths) == 0 {
 				return "", err
 			}
 			return paths[0], nil
 		},
-		PickFiles: func(title string) ([]string, error) {
-			return mygo.Dialog.Open(mygo.OpenDialogOptions{Title: title, Multiple: true, ShowHiddenFiles: true})
+		PickFiles: func(title string, extensions ...string) ([]string, error) {
+			var filters []mygo.FileFilter
+			if len(extensions) > 0 {
+				filters = []mygo.FileFilter{{Name: title, Extensions: extensions}}
+			}
+			return mygo.Dialog.Open(mygo.OpenDialogOptions{Title: title, Filters: filters, Multiple: true, ShowHiddenFiles: true})
 		},
 		SaveFile: func(title, path string) (string, error) {
 			return mygo.Dialog.Save(mygo.SaveDialogOptions{Title: title, DefaultPath: path, CreateDirectories: true})
@@ -149,10 +158,18 @@ func storagePaths() (app.StoragePaths, error) {
 		return app.StoragePaths{}, err
 	}
 	dir := os.Getenv("SSHYARD_DATA_DIR")
+	var logsDir string
 	if dir == "" {
 		dir = canonical
+		if p, lerr := mygo.App.Path(mygo.PathLogs); lerr == nil && p != "" {
+			logsDir = p
+		} else {
+			logsDir = filepath.Join(canonical, "logs")
+		}
+	} else {
+		logsDir = filepath.Join(dir, "logs")
 	}
-	return app.StoragePaths{DataDir: dir, LockPath: filepath.Join(canonical, "secrets.lock"), Scope: mygo.App.Name()}, nil
+	return app.StoragePaths{DataDir: dir, LogsDir: logsDir, LockPath: filepath.Join(canonical, "secrets.lock"), Scope: mygo.App.Name()}, nil
 }
 
 // updatePlugin is the update window, which checks soon after launch and
@@ -199,12 +216,29 @@ func appMenu() *mygo.Menu {
 	})
 }
 
+func commandLineLaunch(args []string, wd string) func(*app.App) {
+	request, connect, err := launch.Connect(args)
+	if !connect {
+		dir := launch.Dir(args, wd)
+		return func(a *app.App) { a.SetLaunchDir(dir) }
+	}
+	if err != nil {
+		return (*app.App).SetLaunchConnectError
+	}
+	return func(a *app.App) {
+		if request.IgnoredOptions != 0 {
+			log.Printf("sshyard: command-line SSH connection ignored %d unknown PuTTY option(s)", request.IgnoredOptions)
+		}
+		a.SetLaunchConnect(request, wd)
+	}
+}
+
 func main() {
 	if !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
 	wd, _ := os.Getwd()
-	launchDir := launch.Dir(os.Args[1:], wd)
+	startupLaunch := commandLineLaunch(os.Args[1:], wd)
 	// MyGo's updater relaunches with the current arguments by default.
 	// The command line belongs to this launch and has now been consumed.
 	os.Args = os.Args[:1]
@@ -215,20 +249,18 @@ func main() {
 	}
 	var a *app.App
 	var d *desktop
-	// MyGo delivers both open callbacks on the main thread. Hold only
-	// the directories that arrive before there is an App to receive them.
-	var earlyLaunchDirs []string
-	openLaunchDir := func(dir string) {
+	// MyGo delivers both open callbacks on the main thread. Hold requests
+	// that arrive before there is an App to receive them.
+	var earlyLaunches []func(*app.App)
+	submitLaunch := func(action func(*app.App)) {
 		if a == nil {
-			if dir != "" {
-				earlyLaunchDirs = append(earlyLaunchDirs, dir)
-			}
+			earlyLaunches = append(earlyLaunches, action)
 			return
 		}
-		a.SetLaunchDir(dir)
 		if d != nil {
 			d.show()
 		}
+		action(a)
 	}
 	mygo.App.WhenReady(func() {
 		// Linux: size the window buttons' bar to its buttons, and keep text
@@ -253,11 +285,12 @@ func main() {
 			return x, y
 		}
 		a, _ = app.New(p)
-		a.SetLaunchDir(launchDir)
-		for _, dir := range earlyLaunchDirs {
-			a.SetLaunchDir(dir)
+		startupLaunch(a)
+		startupLaunch = nil
+		for _, action := range earlyLaunches {
+			action(a)
 		}
-		earlyLaunchDirs = nil
+		earlyLaunches = nil
 		installWindowStates(a)
 		mygo.App.OnQuit(a.Close)
 		prepareWindowState("main")
@@ -303,9 +336,11 @@ func main() {
 			w.OnUnmaximize(func() { a.SetMaximized(false) })
 		}
 	})
-	mygo.App.OnOpenFile(openLaunchDir)
+	mygo.App.OnOpenFile(func(dir string) {
+		submitLaunch(func(a *app.App) { a.SetLaunchDir(dir) })
+	})
 	mygo.App.OnSecondInstance(func(args []string, wd string) {
-		openLaunchDir(launch.Dir(args, wd))
+		submitLaunch(commandLineLaunch(args, wd))
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)

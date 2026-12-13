@@ -117,15 +117,32 @@ func encodeSlowInput(events []wireInput) ([]byte, error) {
 // encodeFastInput builds a complete TLS-protected TS_FP_INPUT_PDU
 // (MS-RDPBCGR 2.2.8.1.2).
 func encodeFastInput(events []wireInput) ([]byte, error) {
-	if len(events) == 0 || len(events) > maxInputEvents {
-		return nil, errors.New("RDP input event count is out of range")
+	body, err := encodeFastInputEvents(events)
+	if err != nil {
+		return nil, err
 	}
-	packet := make([]byte, 3, 3+1+7*len(events))
+	packet := make([]byte, 3, 3+1+len(body))
 	if len(events) <= 15 {
 		packet[0] = byte(len(events)) << 2
 	} else {
 		packet = append(packet, byte(len(events)))
 	}
+	packet = append(packet, body...)
+	if len(packet)-1 <= 127 {
+		copy(packet[2:], packet[3:])
+		packet = packet[:len(packet)-1]
+		packet[1] = byte(len(packet))
+	} else {
+		binary.BigEndian.PutUint16(packet[1:], uint16(len(packet))|0x8000)
+	}
+	return packet, nil
+}
+
+func encodeFastInputEvents(events []wireInput) ([]byte, error) {
+	if len(events) == 0 || len(events) > maxInputEvents {
+		return nil, errors.New("RDP input event count is out of range")
+	}
+	packet := make([]byte, 0, 7*len(events))
 	le := binary.LittleEndian
 	for _, event := range events {
 		packet = append(packet, event.kind<<5|event.flags)
@@ -142,13 +159,6 @@ func encodeFastInput(events []wireInput) ([]byte, error) {
 		default:
 			return nil, errors.New("unknown RDP input event")
 		}
-	}
-	if len(packet)-1 <= 127 {
-		copy(packet[2:], packet[3:])
-		packet = packet[:len(packet)-1]
-		packet[1] = byte(len(packet))
-	} else {
-		binary.BigEndian.PutUint16(packet[1:], uint16(len(packet))|0x8000)
 	}
 	return packet, nil
 }

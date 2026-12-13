@@ -129,8 +129,12 @@ func ParseDockerList(out []byte) (DockerInfo, error) {
 
 // runDocker runs script under sh, args its $1 …, its stdout returned and
 // its stderr in the error of a failure. The args are checked references
-// (DockerRefOK), which hold no quote.
+// (DockerRefOK), which hold no quote. A Windows OpenSSH server does not
+// run sh: ErrNoDocker.
 func runDocker(ctx context.Context, client *ssh.Client, script string, args ...string) ([]byte, error) {
+	if WindowsServer(client) {
+		return nil, ErrNoDocker
+	}
 	var out, errb bytes.Buffer
 	cmd := "sh -c " + shellQuote(script) + " _"
 	for _, a := range args {

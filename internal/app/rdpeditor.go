@@ -12,7 +12,7 @@ import (
 
 // rdpSecurities are the security choices of an RDP host, in the editor's
 // order.
-var rdpSecurities = []string{"", "nla", "tls"}
+var rdpSecurities = []string{"", "nla", "tls", "rdp"}
 
 // rdpForm is the editor's fields for an RDP host.
 type rdpForm struct {
@@ -71,21 +71,25 @@ func (f *hostForm) applyRDP(h *assets.Host) bool {
 // rdpFields are an RDP host's domain and desktop settings.
 func (a *App) rdpFields(c *ui.Context, m locales.Messages, tok theme.Tokens, f *hostForm) {
 	if a.systemDesktop() {
-		ui.Field(c, "", func() { ui.Text(c, m.RdpSystemHint()).FontSize(theme.Caption).TextColor(tok.TextMuted) })
+		sideField(c, "", func() { ui.Text(c, m.RdpSystemHint()).FontSize(theme.Caption).TextColor(tok.TextMuted) })
 	}
-	ui.Field(c, m.FieldRdpDomain(), func() {
+	sideField(c, m.FieldRdpDomain(), func() {
 		ui.Column(c).Gap(4).FillWidth().Children(func() {
 			formTextInput(c.Key("f:rdpdomain"), &f.rdpDomain).Placeholder("CORP").Label(m.FieldRdpDomain()).FillWidth()
 			ui.Text(c, m.RdpDomainHint()).FontSize(theme.Caption).TextColor(tok.TextMuted)
 		})
 	})
-	ui.Field(c, m.FieldRdpSecurity(), func() {
+	sideField(c, m.FieldRdpSecurity(), func() {
 		ui.Column(c).Gap(4).FillWidth().Children(func() {
-			formSegmented(c.Key("f:rdpsec"), &f.rdpSecurity, false, m.RdpSecurityAuto(), "NLA", "TLS").Label(m.FieldRdpSecurity())
-			ui.Text(c, m.RdpSecurityHint()).FontSize(theme.Caption).TextColor(tok.TextMuted)
+			formSegmented(c.Key("f:rdpsec"), &f.rdpSecurity, false, m.RdpSecurityAuto(), "NLA", "TLS", "RDP").Label(m.FieldRdpSecurity())
+			hint := m.RdpSecurityHint()
+			if f.rdpSecurity >= 0 && f.rdpSecurity < len(rdpSecurities) && rdpSecurities[f.rdpSecurity] == "rdp" {
+				hint = m.RdpSecurityStandardHint()
+			}
+			ui.Text(c, hint).FontSize(theme.Caption).TextColor(tok.TextMuted)
 		})
 	})
-	ui.Field(c, m.FieldRdpResolution(), func() {
+	sideField(c, m.FieldRdpResolution(), func() {
 		ui.Column(c).Gap(6).FillWidth().Children(func() {
 			size := 0
 			if f.rdpCustom {
@@ -105,7 +109,7 @@ func (a *App) rdpFields(c *ui.Context, m locales.Messages, tok theme.Tokens, f *
 			}
 		})
 	})
-	ui.Field(c, "", func() {
+	sideField(c, "", func() {
 		ui.Column(c).Gap(6).Children(func() {
 			formCheckbox(c.Key("f:rdpclip"), &f.rdpClipboard, m.RdpClipboard())
 			formCheckbox(c.Key("f:rdpadmin"), &f.rdpAdmin, m.RdpAdminSession())

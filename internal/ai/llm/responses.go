@@ -132,7 +132,7 @@ type respEvent struct {
 	} `json:"error"`
 }
 
-func (c *Client) readResponses(br *bufioReader, emit func(Event)) (Message, error) {
+func (c *Client) readResponses(br *bufioReader, emit func(Event), opts streamOpts) (Message, error) {
 	if br.JSON {
 		b, err := br.all()
 		if err != nil {
@@ -145,27 +145,29 @@ func (c *Client) readResponses(br *bufioReader, emit func(Event)) (Message, erro
 		if parsed.Error != nil && parsed.Error.Message != "" {
 			return Message{}, c.streamError(parsed.Error.Message)
 		}
-		msg, err := c.respMessage(&parsed, nil, "")
+		msg, err := c.respMessage(&parsed, nil, "", ProtocolDiag{JSONBody: true}, opts)
 		if err == nil && emit != nil && msg.Content != "" {
 			emit(Event{Content: msg.Content})
 		}
 		return msg, err
 	}
 	var (
-		final *respObject
-		text  strings.Builder
-		done  = map[int]json.RawMessage{}
+		final  *respObject
+		text   strings.Builder
+		done   = map[int]json.RawMessage{}
+		chunks int
 		// thought is set while a summary part has text, which a blank
 		// line then ends.
 		thought bool
 	)
 	err := consumeSSE(br.Reader, func(data string) error {
+		chunks++
 		var ev respEvent
 		if err := json.Unmarshal([]byte(data), &ev); err != nil {
 			return fmt.Errorf("llm: stream: %w", err)
 		}
 		if final != nil {
-			return fmt.Errorf("%w: data after completion", ErrProtocol)
+			return protocolErr(ProtoDataAfterCompletion, "data after completion", ProtocolDiag{Chunks: chunks, Finish: final.Status, EventType: ev.Type, TopKeys: topJSONKeys(data)})
 		}
 		switch ev.Type {
 		case "error":
@@ -201,7 +203,7 @@ func (c *Client) readResponses(br *bufioReader, emit func(Event)) (Message, erro
 			}
 		case "response.completed", "response.incomplete":
 			if ev.Response == nil {
-				return fmt.Errorf("%w: completion without response", ErrProtocol)
+				return protocolErr(ProtoCompletionWithoutResp, "completion without response", ProtocolDiag{Chunks: chunks, EventType: ev.Type, TopKeys: topJSONKeys(data)})
 			}
 			final = ev.Response
 		}
@@ -223,12 +225,12 @@ func (c *Client) readResponses(br *bufioReader, emit func(Event)) (Message, erro
 			final.Output = append(final.Output, done[i])
 		}
 	}
-	return c.respMessage(final, emit, text.String())
+	return c.respMessage(final, emit, text.String(), ProtocolDiag{Chunks: chunks}, opts)
 }
 
 // respMessage builds the assistant message from a finished response.
 // streamed is the text already emitted; text only in the items is emitted.
-func (c *Client) respMessage(r *respObject, emit func(Event), streamed string) (Message, error) {
+func (c *Client) respMessage(r *respObject, emit func(Event), streamed string, diag ProtocolDiag, opts streamOpts) (Message, error) {
 	var (
 		msg       Message
 		reasoning []json.RawMessage
@@ -278,7 +280,7 @@ func (c *Client) respMessage(r *respObject, emit func(Event), streamed string) (
 			msg.Finish = "length"
 		}
 	}
-	if err := validateMessage(msg); err != nil {
+	if err := validateMessage(c, &msg, diag, opts); err != nil {
 		return Message{}, err
 	}
 	if len(reasoning) > 0 {

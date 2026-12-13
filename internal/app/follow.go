@@ -66,7 +66,7 @@ func (a *App) following(cn *conn) bool {
 	if !ok {
 		h = cn.host
 	}
-	return cn.kind == layout.Files && h.CwdFollow && !cn.fs.noFollow
+	return cn.kind == layout.Files && cn.dockerTarget == nil && h.CwdFollow && !cn.fs.noFollow
 }
 
 // followDir is the folder a shell reported, cleaned ("/a/b/../c/" is
@@ -218,7 +218,7 @@ func (a *App) leadTerminal(items []layout.Item, fc *conn) *conn {
 	var lead *conn
 	for _, it := range items {
 		tc := a.conns[it.ID]
-		if tc == nil || tc.kind != layout.Terminal || tc.host.ID != fc.host.ID {
+		if tc == nil || tc.kind != layout.Terminal || tc.dockerTarget != nil || tc.host.ID != fc.host.ID {
 			continue
 		}
 		if lead == nil || tc.cwdSeq > lead.cwdSeq {
@@ -235,7 +235,7 @@ func (a *App) followAction(t *layout.Tab, n *layout.Node, cn *conn, m locales.Me
 	if !ok {
 		h = cn.host
 	}
-	if !h.CwdFollow {
+	if !h.CwdFollow || cn.dockerTarget != nil {
 		return barAction{}, false
 	}
 	on := !cn.fs.noFollow

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Licoy/sshyard/internal/assets"
@@ -346,9 +347,27 @@ func metricsReason(m locales.Messages, code string) string {
 		return m.MetricsReasonShell()
 	case session.ReasonParse:
 		return m.MetricsReasonParse()
+	case session.ReasonTimeout:
+		return m.MetricsReasonTimeout()
 	default:
 		return ""
 	}
+}
+
+// metricsDetail is what the server answered when the metrics failed, one
+// fact a line, or "" when nothing is known.
+func metricsDetail(m locales.Messages, d session.FailDetail) string {
+	var out []string
+	if d.Server != "" {
+		out = append(out, m.MetricsDetailServer(d.Server))
+	}
+	if d.HasExit {
+		out = append(out, m.MetricsDetailExit(strconv.Itoa(d.Exit)))
+	}
+	if d.Line != "" {
+		out = append(out, m.MetricsDetailOutput(d.Line))
+	}
+	return strings.Join(out, "\n")
 }
 
 func memoryText(m locales.Messages, rd session.Reading) string {
@@ -412,11 +431,24 @@ func maxGPU(gs []session.GPU) (float64, bool) {
 
 func (a *App) metricsItemMenu(el ui.Element, cn *conn, m locales.Messages) {
 	a.contextMenu(el, func() []menuEntry {
-		return []menuEntry{
-			{Icon: icons.Privacy, Label: m.MetricsHide(), Do: func() { a.hideMetrics(cn.host.ID) }},
-			{Icon: icons.Settings, Label: m.OpenSettings(), Do: func() { a.openSettings(prefMonitoring) }},
+		var out []menuEntry
+		if col := a.metricsCollector(cn); col != nil {
+			if _, reason := col.View(); reason != "" {
+				out = append(out, menuEntry{Icon: icons.Refresh, Label: m.MetricsRetry(), Do: func() { a.retryMetrics(col) }})
+			}
 		}
+		return append(out,
+			menuEntry{Icon: icons.Privacy, Label: m.MetricsHide(), Do: func() { a.hideMetrics(cn.host.ID) }},
+			menuEntry{Icon: icons.Settings, Label: m.OpenSettings(), Do: func() { a.openSettings(prefMonitoring) }},
+		)
 	})
+}
+
+// retryMetrics runs a failed collector's command again, a timed-out one
+// included. Call it on the UI thread.
+func (a *App) retryMetrics(col *session.Collector) {
+	col.Retry()
+	a.syncMetrics()
 }
 
 // metricPart is a figure of the metrics bar: its icon, its word (muted)
@@ -574,9 +606,12 @@ func (a *App) metricsMore(c *ui.Context, cn *conn, m locales.Messages, tok theme
 
 func (a *App) metricsBar(c *ui.Context, cn *conn, tok theme.Tokens, m locales.Messages) {
 	var rd session.Reading
+	var detail session.FailDetail
 	reason := ""
-	if col := a.metricsCollector(cn); col != nil {
+	col := a.metricsCollector(cn)
+	if col != nil {
 		rd, reason = col.View()
+		detail = col.Detail()
 	}
 	fam := a.termFamily()
 	ui.Box(c).Height(1).Shrink(0).FillWidth().Background(tok.Line)
@@ -593,16 +628,21 @@ func (a *App) metricsBar(c *ui.Context, cn *conn, tok theme.Tokens, m locales.Me
 	defer func() { cn.metShown = cn.metCompact }()
 	row.Children(func() {
 		if reason != "" {
-			why := metricsReason(m, reason)
 			label := m.MetricsUnavailable()
+			if why := metricsReason(m, reason); why != "" {
+				label = m.MetricsUnavailableReason(label, why)
+			}
 			tip := label
-			if why != "" {
-				label = m.MetricsUnavailableReason(m.MetricsUnavailable(), why)
-				tip = why
+			if more := metricsDetail(m, detail); more != "" {
+				tip += "\n" + more
 			}
 			ui.Icon(c, icons.Warning.SVG).Size(12, 12).Shrink(0).TextColor(tok.Warning).Margin(0, 4, 0, 4)
-			tx := ui.Text(c, m.MetricsUnavailable()).FontSize(theme.Caption).TextColor(tok.TextMuted).SingleLine().Grow(1).Shrink(1).Label(label).Tooltip(tip)
+			tx := ui.Text(c, label).FontSize(theme.Caption).TextColor(tok.TextMuted).SingleLine().Shrink(1).Label(tip).Tooltip(tip)
 			a.metricsItemMenu(tx, cn, m)
+			if (IconButton{Icon: icons.Refresh, Label: m.MetricsRetry(), Size: Tiny}).Show(c, "metretry").Clicked() && col != nil {
+				a.retryMetrics(col)
+			}
+			ui.Spacer(c)
 			a.latencyItem(c, cn, tok, m, fam)
 			return
 		}
@@ -722,27 +762,49 @@ func (a *App) cpuPop(c *ui.Context, m locales.Messages, tok theme.Tokens, fam st
 		ui.Text(c, m.MetricsNoCores()).Font(fam).FontSize(theme.Caption).Label(m.MetricsNoCores())
 		return
 	}
-	for i, core := range rd.Cores {
-		pct := m.MetricsDash()
-		col := meterColor(tok, 0, false)
-		if core.OK {
-			pct = fmtPct(core.Pct)
-			col = meterColor(tok, core.Pct, true)
-		}
-		label := m.MetricsCore(strconv.Itoa(i), pct)
-		w := float32(4)
-		if core.OK && core.Pct > 0 {
-			p := core.Pct
-			if p > 100 {
-				p = 100
-			}
-			w = 4 + 76*float32(p)/100
-		}
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, label).Font(fam).FontSize(theme.Caption).TextColor(col).Label(label)
-			ui.Box(c).Width(w).Height(6).Radius(3).Background(col)
-		})
+	if n := len(rd.Cores); rd.CPUCount > n {
+		note := m.MetricsCoresShown(strconv.Itoa(n), strconv.Itoa(rd.CPUCount))
+		ui.Text(c, note).Font(fam).FontSize(theme.Caption).TextColor(tok.TextMuted).Label(note)
 	}
+	// Many cores go in up to four columns of 16, scrolling past that, so
+	// the popover stays inside the window.
+	cols := min(4, (len(rd.Cores)+15)/16)
+	rows := (len(rd.Cores) + cols - 1) / cols
+	barW := float32(76)
+	if cols > 1 {
+		barW = 40
+	}
+	gutterScroll(c, ui.Scroll(c.Key("cores")).MaxHeight(menuHeight)).Children(func() {
+		ui.Row(c).Gap(16).Children(func() {
+			for col := 0; col < cols; col++ {
+				ui.Column(c).Gap(6).Children(func() {
+					for i := col * rows; i < min((col+1)*rows, len(rd.Cores)); i++ {
+						cpuPopCore(c, m, tok, fam, i, rd.Cores[i], barW)
+					}
+				})
+			}
+		})
+	})
+}
+
+// cpuPopCore is one core's line in the CPU popover: its label and a bar
+// up to barW wide.
+func cpuPopCore(c *ui.Context, m locales.Messages, tok theme.Tokens, fam string, i int, core session.Core, barW float32) {
+	pct := m.MetricsDash()
+	col := meterColor(tok, 0, false)
+	if core.OK {
+		pct = fmtPct(core.Pct)
+		col = meterColor(tok, core.Pct, true)
+	}
+	label := m.MetricsCore(strconv.Itoa(i), pct)
+	w := float32(4)
+	if core.OK && core.Pct > 0 {
+		w = 4 + barW*float32(min(core.Pct, 100))/100
+	}
+	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, label).Font(fam).FontSize(theme.Caption).TextColor(col).Label(label).SingleLine()
+		ui.Box(c).Width(w).Height(6).Radius(3).Background(col)
+	})
 }
 
 func (a *App) diskPop(c *ui.Context, m locales.Messages, fam string, rd session.Reading) {

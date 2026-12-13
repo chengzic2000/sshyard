@@ -19,6 +19,7 @@ import (
 	"github.com/Licoy/sshyard/internal/icons"
 	"github.com/Licoy/sshyard/internal/layout"
 	"github.com/Licoy/sshyard/internal/session"
+	"github.com/Licoy/sshyard/internal/settings"
 	"github.com/Licoy/sshyard/internal/sftpsvc"
 	"github.com/Licoy/sshyard/internal/theme"
 	"github.com/Licoy/sshyard/locales"
@@ -261,6 +262,7 @@ type remoteSide struct {
 	connects int    // the connection the client is on
 	opening  bool
 	err      string
+	openErr  error // container open failed; wait for refresh or a new connection
 	// listErr says err came from listing this side. A list that works
 	// clears only that, so a plan or transfer error survives the refresh
 	// a finished transfer triggers in the same frame.
@@ -337,6 +339,19 @@ type localSide struct {
 	// shortcut: it also stays across a later folder change, until the next plan, delete, or reconnect.
 	listErr bool
 	loaded  bool
+	// drivesView is set when the local side is at the Windows "This PC"
+	// logical drives list rather than inside a concrete folder.
+	drivesView    bool
+	drives        []sftpsvc.Drive
+	drivesAt      time.Time
+	drivesLoading bool
+	driveSeq      int
+	driveCancel   context.CancelFunc
+	driveSel      int
+	driveList     ui.ListState
+	driveRows     []driveRowMark
+	driveWidth    float32
+	driveCols     []string
 }
 
 // filesState is what a files pane keeps: both sides, its transfers and
@@ -355,6 +370,12 @@ type filesState struct {
 	delOpen      bool
 	conflict     *conflictAsk
 	conflictOpen bool
+	// unsafeDst confirms uploading or copying into world-writable non-sticky
+	// remote folders (such as 0777); trustedUnsafeDirs remembers folders
+	// approved for this pane's session.
+	unsafeDst         *unsafeDstAsk
+	unsafeDstOpen     bool
+	trustedUnsafeDirs map[string]bool
 	// open confirms opening a large file in the editor
 	open     *openAsk
 	openOpen bool
@@ -377,6 +398,10 @@ type filesState struct {
 	// skippedCopy says skipped is from a copy from another server (or
 	// folder of this one) rather than a download.
 	skippedCopy bool
+	// uploadSkipped holds the relative paths filtered out by the last upload plan.
+	uploadSkipped []string
+	// uploadSkippedOpen says the upload's notice lists what it left out.
+	uploadSkippedOpen bool
 	// planning is the transfer being planned, until it is ready, fails or
 	// is canceled (a newer one cancels it too).
 	planning *planRun
@@ -426,6 +451,7 @@ type filesState struct {
 		sync.Mutex
 		client   *sftpsvc.Client
 		connects int
+		err      error
 	}
 }
 
@@ -438,6 +464,9 @@ func newFilesState(onChange func()) *filesState {
 		sd.list.DragSelect, sd.list.RoundRows = true, true
 		sd.list.Sort = &sd.sort
 	}
+	fs.local.driveSel = -1
+	fs.local.driveList.Selected = &fs.local.driveSel
+	fs.local.driveList.RoundRows = true
 	return fs
 }
 
@@ -461,6 +490,7 @@ func (fs *filesState) close() {
 	fs.closePreview()
 	fs.remote.dropSizes()
 	fs.local.dropSizes()
+	fs.local.stopDrives()
 	fs.remote.closeSearch()
 	fs.local.closeSearch()
 	fs.copies.close()
@@ -473,9 +503,9 @@ func (fs *filesState) close() {
 }
 
 // publish makes c the client transfers use.
-func (fs *filesState) publish(c *sftpsvc.Client, connects int) {
+func (fs *filesState) publish(c *sftpsvc.Client, connects int, err error) {
 	fs.pub.Lock()
-	fs.pub.client, fs.pub.connects = c, connects
+	fs.pub.client, fs.pub.connects, fs.pub.err = c, connects, err
 	fs.pub.Unlock()
 }
 
@@ -494,10 +524,10 @@ func (a *App) transferClient(cn *conn) func(context.Context) (*sftpsvc.Client, e
 				return nil, errors.New("sftp: " + st.State.String())
 			}
 			cn.fs.pub.Lock()
-			c, n := cn.fs.pub.client, cn.fs.pub.connects
+			c, n, err := cn.fs.pub.client, cn.fs.pub.connects, cn.fs.pub.err
 			cn.fs.pub.Unlock()
-			if c != nil && st.State == session.Connected && n == st.Connects {
-				return c, nil
+			if (c != nil || err != nil) && st.State == session.Connected && n == st.Connects {
+				return c, err
 			}
 			if st.State == session.Connected {
 				// the pane may not be showing, to open SFTP itself
@@ -529,16 +559,21 @@ func (a *App) ensureSFTP(cn *conn) {
 	s := &cn.fs.remote
 	st := cn.s.Status()
 	h := a.liveHost(cn.host)
-	sudo := h.SFTPSudo && h.SSH()
+	target := cn.dockerTarget
+	sudo := target == nil && h.SFTPSudo && h.SSH()
 	proto := filesProtocol(h.FileProtocol)
-	if st.State != session.Connected || s.opening || (s.client != nil && s.connects == st.Connects && s.client.Sudo() == sudo && (sudo || s.client.Protocol() == proto)) {
+	if st.State != session.Connected || s.opening {
+		return
+	}
+	if s.connects == st.Connects && (s.openErr != nil || s.client != nil &&
+		(target != nil || s.client.Sudo() == sudo && (sudo || s.client.Protocol() == proto))) {
 		return
 	}
 	if sudo && s.sudoHeld && s.client == nil && s.connects == st.Connects {
 		return
 	}
 	if s.client != nil {
-		cn.fs.publish(nil, 0)
+		cn.fs.publish(nil, 0, nil)
 		s.client.Close()
 		s.client = nil
 	}
@@ -548,18 +583,26 @@ func (a *App) ensureSFTP(cn *conn) {
 	if client == nil {
 		return
 	}
-	s.opening, s.err, s.listErr = true, "", false
+	s.opening, s.err, s.listErr, s.openErr = true, "", false, nil
 	connects := st.Connects
 	dir, start := s.dir, cn.host.RemoteDir
+	if target != nil {
+		start = ""
+	}
 	go func() {
 		var c *sftpsvc.Client
 		var err error
 		var pass string
 		var typed bool
-		if sudo {
+		switch {
+		case target != nil:
+			ctx, cancel := context.WithTimeout(context.Background(), dockerTimeout)
+			c, err = sftpsvc.NewContainer(ctx, client, target.command, target.id)
+			cancel()
+		case sudo:
 			pass, typed = a.sudoPassword(h)
 			c, err = sftpsvc.NewSudo(context.Background(), client, pass)
-		} else {
+		default:
 			c, err = sftpsvc.NewProtocol(context.Background(), client, proto)
 		}
 		var home string
@@ -586,12 +629,22 @@ func (a *App) ensureSFTP(cn *conn) {
 		}
 		a.post(func() {
 			s.opening = false
+			if a.conns[cn.id] != cn || cn.s.Client() != client || cn.s.Status().Connects != connects {
+				if c != nil {
+					c.Close()
+				}
+				return
+			}
 			if err != nil {
 				s.err, s.listErr = err.Error(), true
 				if c != nil {
 					c.Close()
 				}
 				s.connects = connects
+				if target != nil {
+					s.openErr = err
+					cn.fs.publish(nil, connects, err)
+				}
 				if errors.Is(err, sftpsvc.ErrSudo) || errors.Is(err, sftpsvc.ErrSudoPassword) {
 					a.sudoFailed(cn, h, err, pass != "", typed)
 				}
@@ -602,7 +655,7 @@ func (a *App) ensureSFTP(cn *conn) {
 			s.listSeq++
 			s.cache = []dirListing{{dir: dir, entries: es, unfinished: un}}
 			s.show(dir, es)
-			cn.fs.publish(c, connects)
+			cn.fs.publish(c, connects, nil)
 			if cn.kind == layout.Files {
 				a.readNames(cn, c)
 			}
@@ -738,6 +791,7 @@ func (a *App) listLocal(l *localSide, dir string) {
 		l.err, l.listErr = err.Error(), true
 		return
 	}
+	l.drivesView, l.driveSel = false, -1
 	if l.listErr {
 		l.err, l.listErr = "", false
 	}
@@ -755,7 +809,17 @@ func (a *App) goTo(cn *conn, remote bool, dir string) {
 
 // listAgain lists a side's folder again.
 func (a *App) listAgain(cn *conn, remote bool) {
-	a.goTo(cn, remote, cn.fs.side(remote).dir)
+	if !remote {
+		a.refreshLocal(&cn.fs.local)
+		return
+	}
+	if s := &cn.fs.remote; s.openErr != nil {
+		s.openErr = nil
+		cn.fs.publish(nil, 0, nil)
+		a.ensureSFTP(cn)
+		return
+	}
+	a.goTo(cn, true, cn.fs.remote.dir)
 }
 
 // Upload copies local files and folders into the remote folder dir,
@@ -793,7 +857,8 @@ func (a *App) Relay(from, to *conn, paths []string, dir string) {
 // sameServer says the files panes from and to are on the same server as
 // the same user: the same pane, connection or saved host.
 func sameServer(from, to *conn) bool {
-	return from == to || from.s == to.s || from.host.ID != "" && from.host.ID == to.host.ID
+	return sameContainer(from.dockerTarget, to.dockerTarget) &&
+		(from == to || from.s != nil && from.s == to.s || from.host.ID != "" && from.host.ID == to.host.ID)
 }
 
 // plan lists what a transfer of paths into dir copies, then asks about
@@ -820,25 +885,36 @@ func (a *App) plan(cn, from *conn, d sftpsvc.Direction, paths []string, dir stri
 	ctx, cancel := context.WithCancel(context.Background())
 	run := &planRun{dir: d, cancel: cancel}
 	cn.fs.planning = run
+	uploadOpts := a.settings.UploadFilterOptions()
 	go func() {
 		defer cancel()
 		var items []sftpsvc.Item
 		var skips []sftpsvc.Skip
+		var uploadSkips []string
+		var unsafeDirs []string
 		var err error
 		switch d {
 		case sftpsvc.Upload:
-			items, err = c.PlanUpload(ctx, paths, dir)
+			items, uploadSkips, err = c.PlanUpload(ctx, paths, dir, uploadOpts)
 		case sftpsvc.Relay:
 			items, skips, err = src.PlanRelay(ctx, paths, c, dir)
 		default:
 			items, skips, err = c.PlanDownload(ctx, paths, dir)
+		}
+		if err == nil && d != sftpsvc.Download {
+			unsafeDirs, err = c.UnsafeDestinations(ctx, items)
 		}
 		a.post(func() {
 			if cn.fs.planning != run {
 				return // canceled, or a newer plan took its place
 			}
 			cn.fs.planning = nil
-			if d != sftpsvc.Upload {
+			if d == sftpsvc.Upload {
+				cn.fs.uploadSkipped, cn.fs.uploadSkippedOpen = nil, false
+				if err == nil {
+					cn.fs.uploadSkipped = uploadSkips
+				}
+			} else {
 				// this plan's skips, none when it failed: not the last one's
 				cn.fs.skipped, cn.fs.skippedCopy = skips, d == sftpsvc.Relay
 			}
@@ -849,6 +925,38 @@ func (a *App) plan(cn, from *conn, d sftpsvc.Direction, paths []string, dir stri
 			ask := &conflictAsk{dir: d, items: items, choice: make([]resolution, len(items))}
 			if d == sftpsvc.Relay {
 				ask.from, ask.fromName = a.transferClient(from), from.host.Label()
+			}
+			if d != sftpsvc.Download {
+				policy := a.settings.EffectiveUnsafeUploadDir()
+				switch {
+				case policy == settings.UnsafeUploadAllow:
+					ask.allowAllUnsafe = true
+				case len(unsafeDirs) > 0 && policy == settings.UnsafeUploadDeny:
+					if d != sftpsvc.Upload {
+						cn.fs.skipped = nil
+					} else {
+						cn.fs.uploadSkipped = nil
+					}
+					a.filesErr(cn, true, sftpsvc.ErrUnsafeDestination)
+					return
+				case len(unsafeDirs) > 0:
+					var need []string
+					approved := map[string]bool{}
+					for _, ud := range unsafeDirs {
+						if cn.fs.trustedUnsafeDirs[ud] {
+							approved[ud] = true
+						} else {
+							need = append(need, ud)
+						}
+					}
+					if len(approved) > 0 {
+						ask.allowUnsafeDirs = approved
+					}
+					if len(need) > 0 {
+						cn.fs.unsafeDst, cn.fs.unsafeDstOpen = &unsafeDstAsk{ask: ask, dirs: need}, true
+						return
+					}
+				}
 			}
 			a.resolveConflicts(cn, ask)
 		})
@@ -940,9 +1048,15 @@ func (a *App) enqueue(cn *conn, ask *conflictAsk) {
 					dst = sftpsvc.UniqueName(dst, up, taken)
 				}
 				chosen[dst] = true
-				if ask.dir == sftpsvc.Relay {
+				allowUnsafe := ask.allowAllUnsafe || ask.allowUnsafeDirs[path.Clean(path.Dir(dst))]
+				switch {
+				case ask.dir == sftpsvc.Relay && allowUnsafe:
+					ts.AddRelayAllowUnsafe(ask.from, ask.fromName, it.Src, dst, it.Rel)
+				case ask.dir == sftpsvc.Relay:
 					ts.AddRelay(ask.from, ask.fromName, it.Src, dst, it.Rel)
-				} else {
+				case ask.dir == sftpsvc.Upload && allowUnsafe:
+					ts.AddAllowUnsafe(ask.dir, it.Src, dst, it.Rel)
+				default:
 					ts.Add(ask.dir, it.Src, dst, it.Rel)
 				}
 			}
@@ -964,7 +1078,7 @@ func (a *App) refreshSides(cn *conn) {
 	}
 	fs := cn.fs
 	if fs.local.loaded {
-		a.listLocal(&fs.local, fs.local.dir)
+		a.refreshLocal(&fs.local)
 	}
 	if fs.remote.client != nil {
 		a.listRemote(&fs.remote, fs.remote.dir)
@@ -975,6 +1089,9 @@ func (a *App) refreshSides(cn *conn) {
 func (a *App) Mkdir(cn *conn, remote bool, name string) error {
 	fs := cn.fs
 	if !remote {
+		if fs.local.drivesView || fs.local.dir == "" {
+			return errLocalDirNotDir
+		}
 		if _, err := sftpsvc.MkdirLocal(fs.local.dir, name); err != nil {
 			return err
 		}
@@ -1191,7 +1308,7 @@ func (a *App) fileTable(c *ui.Context, cn *conn, remote bool, m locales.Messages
 		// The menu closed: the keys go back to the rows, unless a dialog
 		// it opened takes them.
 		sd.refocus = false
-		if !fs.askOpen && !fs.delOpen && !fs.compressOpen && !fs.infoOpen && !fs.previewOpen {
+		if !fs.askOpen && !fs.delOpen && !fs.compressOpen && !fs.infoOpen && !fs.previewOpen && !fs.unsafeDstOpen {
 			tb.Focus()
 		}
 	}
@@ -1426,6 +1543,7 @@ func (a *App) filesBody(c *ui.Context, t *layout.Tab, n *layout.Node, cn *conn, 
 		a.planningView(c, cn, tok, m)
 		a.workingView(c, cn, tok, m)
 		a.skippedView(c, cn, tok, m)
+		a.uploadSkippedView(c, cn, tok, m)
 		// Each side keeps clear of the line the sides are resized by.
 		gap := func(first bool) (top, right, bottom, left float32) {
 			switch {
@@ -1451,22 +1569,37 @@ func (a *App) filesBody(c *ui.Context, t *layout.Tab, n *layout.Node, cn *conn, 
 				local.Children(func() {
 					picked := l.picked()
 					a.sideHeader(c, "lhead:"+strconv.Itoa(cn.id), tok, icons.LocalDisk, m.Local(), []barAction{
-						{Key: "lup", Button: IconButton{Icon: icons.GoUp, Label: m.LocalUp(), Size: Tiny},
-							Do: func() { a.listLocal(l, filepath.Dir(l.dir)) }},
+						{Key: "lup", Button: IconButton{Icon: icons.GoUp, Label: m.LocalUp(), Disabled: l.drivesView, Size: Tiny},
+							Do: func() { a.localUp(l) }},
 						{Key: "lrefresh", Button: IconButton{Icon: icons.Refresh, Label: m.LocalRefresh(), Size: Tiny},
-							Do: func() { a.listLocal(l, l.dir) }},
-						{Key: "lsearch", Button: IconButton{Icon: icons.Search, Label: m.SearchLocalFiles(), Active: l.search != nil, Toggle: true, Size: Tiny},
-							Do: l.toggleSearch},
+							Do: func() { a.refreshLocal(l) }},
+						{Key: "lsearch", Button: IconButton{Icon: icons.Search, Label: m.SearchLocalFiles(), Active: !l.drivesView && l.search != nil, Toggle: true, Disabled: l.drivesView, Size: Tiny},
+							Do: func() {
+								if !l.drivesView {
+									l.toggleSearch()
+								}
+							}},
 						a.hiddenAction("lhidden", m),
-						{Key: "lmkdir", Button: IconButton{Icon: icons.NewFolder, Label: m.LocalNewFolder(), Size: Tiny},
-							Do: func() { fs.ask, fs.askOpen = &nameAsk{kind: askMkdir}, true }},
-						{Key: "upload", Button: IconButton{Icon: icons.Upload, Label: m.UploadSelected(), Disabled: s.client == nil || len(picked) == 0, Size: Tiny},
-							Do: func() { a.Upload(cn, l.paths(false, picked), s.dir) }},
+						{Key: "lmkdir", Button: IconButton{Icon: icons.NewFolder, Label: m.LocalNewFolder(), Disabled: l.drivesView, Size: Tiny},
+							Do: func() {
+								if !l.drivesView {
+									fs.ask, fs.askOpen = &nameAsk{kind: askMkdir}, true
+								}
+							}},
+						{Key: "upload", Button: IconButton{Icon: icons.Upload, Label: m.UploadSelected(), Disabled: s.client == nil || l.drivesView || len(picked) == 0, Size: Tiny},
+							Do: func() {
+								if !l.drivesView {
+									a.Upload(cn, l.paths(false, picked), s.dir)
+								}
+							}},
 					}, m)
 					a.crumbsBar(c, cn, false, tok, m)
-					if l.search != nil {
+					switch {
+					case l.drivesView:
+						a.driveTable(c, cn, m, tok)
+					case l.search != nil:
 						a.searchView(c, cn, false, tok, m)
-					} else {
+					default:
 						tb, opened := a.fileTable(c, cn, false, m, tok)
 						if e, ok := selected(l.sel, l.entries); (tb.Submitted() || opened) && ok {
 							a.openEntry(cn, false, e)
@@ -1478,12 +1611,13 @@ func (a *App) filesBody(c *ui.Context, t *layout.Tab, n *layout.Node, cn *conn, 
 				})
 				// remote rows download here, from this pane or another files
 				// pane (on its own connection, in its own queue)
-				if d, ok := ui.Drop[filesDrag](local); ok && d.remote {
+				canDropLocal := !l.drivesView && l.dir != ""
+				if d, ok := ui.Drop[filesDrag](local); ok && d.remote && canDropLocal {
 					if src := a.conns[d.pane]; src != nil && src.fs != nil {
 						a.Download(src, d.paths, l.dir)
 					}
 				}
-				if d, ok := ui.DragOver[filesDrag](local); ok && d.remote {
+				if d, ok := ui.DragOver[filesDrag](local); ok && d.remote && canDropLocal {
 					local.Background(tok.Accent.Alpha(0.08))
 				}
 			})
@@ -1503,8 +1637,8 @@ func (a *App) filesBody(c *ui.Context, t *layout.Tab, n *layout.Node, cn *conn, 
 						a.listRemote(s, sftpsvc.RemoteParent(s.dir))
 					}
 				}},
-				barAction{Key: "rrefresh", Button: IconButton{Icon: icons.Refresh, Label: m.RemoteRefresh(), Disabled: off, Size: Tiny},
-					Do: func() { a.listRemote(s, s.dir) }},
+				barAction{Key: "rrefresh", Button: IconButton{Icon: icons.Refresh, Label: m.RemoteRefresh(), Disabled: off && s.openErr == nil, Size: Tiny},
+					Do: func() { a.listAgain(cn, true) }},
 				barAction{Key: "rsearch", Button: IconButton{Icon: icons.Search, Label: m.SearchRemoteFiles(), Active: s.search != nil, Toggle: true, Disabled: off, Size: Tiny},
 					Do: s.toggleSearch},
 				a.hiddenAction("rhidden", m),
@@ -1518,7 +1652,7 @@ func (a *App) filesBody(c *ui.Context, t *layout.Tab, n *layout.Node, cn *conn, 
 						Do: func() { a.pickUpload(cn, s.dir, true, m) }})
 			}
 			label := m.DownloadSelected()
-			if !dual {
+			if !dual || l.drivesView {
 				label = m.DownloadTo()
 			}
 			return append(acts, barAction{Key: "download", Button: IconButton{Icon: icons.Download, Label: label, Disabled: off || len(picked) == 0, Size: Tiny},
@@ -1529,17 +1663,28 @@ func (a *App) filesBody(c *ui.Context, t *layout.Tab, n *layout.Node, cn *conn, 
 				remote := sideCard("remote").ObserveInput(func(ui.InputEvent) { fs.localActive = false })
 				remote.Children(func() {
 					if dual {
-						a.sideHeader(c, "rhead:"+strconv.Itoa(cn.id), tok, icons.Host, m.Remote(), remoteActions(), m)
+						if name := cn.containerName(); name != "" {
+							a.sideHeader(c, "rhead:"+strconv.Itoa(cn.id), tok, icons.Docker, a.pv(name), remoteActions(), m)
+						} else {
+							a.sideHeader(c, "rhead:"+strconv.Itoa(cn.id), tok, icons.Host, m.Remote(), remoteActions(), m)
+						}
 					} else {
 						// The breadcrumbs keep room for a few folders.
 						bar := ui.Row(c.Key("rbar")).Gap(2).MinHeight(24).Shrink(0).FillWidth().AlignItems(ui.Center)
 						bar.Children(func() {
+							if name := cn.containerName(); name != "" {
+								containerBadge(c, m, tok, a.pv(name))
+							}
 							ui.Row(c.Key("rcrumbsbox")).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Center).Children(func() {
 								if s.client != nil {
 									a.crumbsBar(c, cn, true, tok, m)
 								}
 							})
-							a.actionBar(c, "rbar:"+strconv.Itoa(cn.id), bar.Bounds().W, filesCrumbsMin+2, 2, remoteActions(), nil, m)
+							reserve := float32(filesCrumbsMin + 2)
+							if name := cn.containerName(); name != "" {
+								reserve += containerBadgeWidth(c, a.pv(name)) + 2
+							}
+							a.actionBar(c, "rbar:"+strconv.Itoa(cn.id), bar.Bounds().W, reserve, 2, remoteActions(), nil, m)
 						})
 					}
 					if s.client == nil {
@@ -1552,7 +1697,18 @@ func (a *App) filesBody(c *ui.Context, t *layout.Tab, n *layout.Node, cn *conn, 
 									a.reviewHostKey(cn)
 								}
 							}
-							if s.err != "" {
+							if s.openErr != nil {
+								// A container that cannot be opened says why, and
+								// opens again from here once it can.
+								msg, detail := a.containerFilesText(cn, m, s.openErr)
+								ui.Text(c, msg).TextColor(tok.Danger).FontSize(theme.Footnote)
+								if detail != "" {
+									ui.Text(c, detail).TextColor(tok.TextMuted).FontSize(theme.Caption)
+								}
+								if (IconButton{Icon: icons.Refresh, Label: m.RemoteRefresh()}).Clicked(c, "container-retry") {
+									a.listAgain(cn, true)
+								}
+							} else if s.err != "" {
 								ui.Text(c, a.pv(m.ErrGeneric(securityText(m, s.err)))).TextColor(tok.Danger).FontSize(theme.Footnote)
 							}
 							if s.sudoHeld {
@@ -1583,7 +1739,13 @@ func (a *App) filesBody(c *ui.Context, t *layout.Tab, n *layout.Node, cn *conn, 
 							ui.Text(c, m.Empty()).TextColor(tok.TextMuted).FontSize(theme.Footnote)
 						}
 					}
-					if s.err != "" {
+					if s.err != "" && cn.containerName() != "" {
+						msg, detail := a.containerFilesText(cn, m, errors.New(s.err))
+						ui.Text(c, msg).TextColor(tok.Danger).FontSize(theme.Footnote)
+						if detail != "" {
+							ui.Text(c, detail).TextColor(tok.TextMuted).FontSize(theme.Caption)
+						}
+					} else if s.err != "" {
 						ui.Text(c, m.ErrGeneric(securityText(m, s.err))).TextColor(tok.Danger).FontSize(theme.Footnote)
 					}
 				})
@@ -1623,6 +1785,7 @@ func (a *App) filesBody(c *ui.Context, t *layout.Tab, n *layout.Node, cn *conn, 
 	}
 	a.askView(c, cn, m)
 	a.deleteView(c, cn, m)
+	a.unsafeDstView(c, cn, m)
 	a.conflictView(c, cn, m)
 	a.openAskView(c, cn, m)
 	a.withView(c, cn, tok, m)
@@ -1717,7 +1880,7 @@ func (a *App) downloadTo(cn *conn, paths []string, m locales.Messages) {
 	if len(paths) == 0 {
 		return
 	}
-	if a.settings.FilesDual && cn.fs.local.dir != "" {
+	if a.settings.FilesDual && !cn.fs.local.drivesView && cn.fs.local.dir != "" {
 		a.Download(cn, paths, cn.fs.local.dir)
 		return
 	}

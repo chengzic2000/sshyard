@@ -65,6 +65,8 @@ func (a *App) aiConnection(h assets.Host) string {
 		return "serial port"
 	case h.Protocol == assets.ProtoTelnet:
 		return "Telnet"
+	case h.Protocol == assets.ProtoADB:
+		return "Android device " + h.Address + " (adb shell)"
 	}
 	return ""
 }

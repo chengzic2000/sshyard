@@ -41,6 +41,9 @@ func (a *App) statusText(m locales.Messages, h assets.Host, st session.Status, n
 		}
 		return m.StateReconnecting(strconv.Itoa(secs), strconv.Itoa(st.Attempt))
 	case session.Exited:
+		if st.HasExitCode {
+			return m.StateExitedCode(strconv.Itoa(st.ExitCode))
+		}
 		return m.StateExited()
 	case session.Failed:
 		return a.errText(m, h, st.Err)
@@ -84,6 +87,10 @@ func (a *App) proxyOn(h assets.Host, path []assets.Host) (assets.Proxy, bool) {
 // errText explains a connection error to h in the user's language,
 // naming the jump host or proxy it failed at.
 func (a *App) errText(m locales.Messages, h assets.Host, err error) string {
+	var identity *quickIdentityError
+	if errors.As(err, &identity) {
+		return identity.message(m)
+	}
 	if errors.Is(err, netproxy.ErrClientLimit) || errors.Is(err, netproxy.ErrHandshakeTooLarge) {
 		return errText(m, h, err)
 	}
@@ -162,6 +169,9 @@ func errText(m locales.Messages, h assets.Host, err error) string {
 		return m.ErrGeneric(securityErrorText(m, err))
 	}
 	if t := serialErrText(m, h, err); t != "" {
+		return t
+	}
+	if t := adbErrText(m, h, err); t != "" {
 		return t
 	}
 	name := h.Label()

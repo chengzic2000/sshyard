@@ -71,8 +71,12 @@ func (s *Session) flushRequests(ctx context.Context, c *activeConn) error {
 	if r.overflow {
 		return &Error{Kind: KindOther, Err: errors.New("RDP input queue exceeded its limit")}
 	}
+	limit := maxInputEvents
+	if c.transport.sec != nil && c.caps.input&(inputFlagFast|inputFlagFast2) != 0 {
+		limit = 15
+	}
 	for remaining := r.input; len(remaining) > 0; {
-		n := min(len(remaining), maxInputEvents)
+		n := min(len(remaining), limit)
 		if err := c.sendInput(remaining[:n]); err != nil {
 			return err
 		}
@@ -103,17 +107,10 @@ func (s *Session) flushRequests(ctx context.Context, c *activeConn) error {
 
 func (c *activeConn) sendInput(events []wireInput) error {
 	if c.caps.input&(inputFlagFast|inputFlagFast2) != 0 {
-		p, err := encodeFastInput(events)
-		if err != nil {
-			return err
-		}
 		if err := c.writeDeadline(); err != nil {
 			return err
 		}
-		if err := writeRDP(c.transport, p); err != nil {
-			return transportError(err)
-		}
-		return nil
+		return c.transport.sendFastInput(events)
 	}
 	p, err := encodeSlowInput(events)
 	if err != nil {

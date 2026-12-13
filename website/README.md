@@ -39,8 +39,8 @@ browser, with rotatable 256-bit keys) are interactive as well.
 
 The site also reads from the repository: `internal/icons/svg` (Remix Icon),
 `internal/aibrands/png` (LobeHub AI brand icons), `internal/fileicons/svg`
-(Material Icon Theme file and folder icons for the demo), `docs/*.webp`
-(screenshots), `resources/icon.png` and `mygo.json`.
+(Material Icon Theme file and folder icons for the demo), `docs/screenshots/`
+(screenshots, `en` and `zh`), `resources/icon.png` and `mygo.json`.
 
 ## Build and preview
 

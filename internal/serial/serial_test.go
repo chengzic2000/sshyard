@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -57,10 +58,10 @@ func TestValidate(t *testing.T) {
 	}{
 		{Config{Device: "/dev/ttyUSB0"}, true},
 		{Config{Device: "/dev/ttyUSB0", Baud: 1, DataBits: 5, Parity: ParitySpace, StopBits: Stop1Half}, true},
-		{Config{Device: "/dev/ttyUSB0", Baud: maxBaud, Parity: ParityMark}, true},
+		{Config{Device: "/dev/ttyUSB0", Baud: MaxBaud, Parity: ParityMark}, true},
 		{Config{Device: "  "}, false},
 		{Config{Device: "x", Baud: -1}, false},
-		{Config{Device: "x", Baud: maxBaud + 1}, false},
+		{Config{Device: "x", Baud: MaxBaud + 1}, false},
 		{Config{Device: "x", DataBits: 4}, false},
 		{Config{Device: "x", DataBits: 9}, false},
 		{Config{Device: "x", Parity: "weird"}, false},
@@ -72,6 +73,26 @@ func TestValidate(t *testing.T) {
 		}
 		if !tc.ok && !errors.Is(err, ErrInvalidConfig) {
 			t.Errorf("Validate(%+v) = %v, want ErrInvalidConfig", tc.c, err)
+		}
+	}
+}
+
+// TestParseBaud: a typed rate is a whole number from 1 to MaxBaud, and
+// any rate in that range, not only the offered ones, is accepted.
+func TestParseBaud(t *testing.T) {
+	for in, want := range map[string]int{"9600": 9600, " 1500000 ": 1500000, "1": 1, "20000000": MaxBaud, "250000": 250000} {
+		if got, err := ParseBaud(in); err != nil || got != want {
+			t.Errorf("ParseBaud(%q) = %d, %v, want %d", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"", "  ", "abc", "0", "-5", "1.5", "9600bps", "20000001", "2147483648", "99999999999999999999"} {
+		if _, err := ParseBaud(in); !errors.Is(err, ErrInvalidConfig) {
+			t.Errorf("ParseBaud(%q) = %v, want ErrInvalidConfig", in, err)
+		}
+	}
+	for _, b := range Bauds {
+		if got, err := ParseBaud(strconv.Itoa(b)); err != nil || got != b {
+			t.Errorf("offered rate %d: %d, %v", b, got, err)
 		}
 	}
 }

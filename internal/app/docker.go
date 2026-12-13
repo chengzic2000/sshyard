@@ -3,12 +3,15 @@ package app
 import (
 	"context"
 	"errors"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Licoy/sshyard/internal/icons"
+	"github.com/Licoy/sshyard/internal/layout"
+	"github.com/Licoy/sshyard/internal/scpfs"
 	"github.com/Licoy/sshyard/internal/session"
 	"github.com/Licoy/sshyard/internal/theme"
 	"github.com/Licoy/sshyard/locales"
@@ -185,22 +188,128 @@ func (a *App) dockerLogs(tc *conn, ref, name string) {
 // a shell in the container ref once it is connected: bash where the
 // image has it, else sh.
 func (a *App) dockerShell(tc *conn, ref string) {
+	a.openDockerTerminal(tc, ref)
+}
+
+// dockerFiles opens the container's shell and shows its files alongside it.
+func (a *App) dockerFiles(tc *conn, ref string) {
+	if a.openDockerTerminal(tc, ref) {
+		a.ShowTool(layout.Files)
+	}
+}
+
+type dockerTarget struct {
+	id, name, command string
+}
+
+func sameContainer(a, b *dockerTarget) bool {
+	return a == b || a != nil && b != nil && a.id == b.id && a.command == b.command
+}
+
+// containerName identifies the container shown by a terminal, files or editor pane.
+func (c *conn) containerName() string {
+	if c.dockerTarget == nil {
+		return ""
+	}
+	return c.dockerTarget.name
+}
+
+// containerBadge marks the files of a pane bound to the container name,
+// so they are not taken for the host's.
+func containerBadge(c *ui.Context, m locales.Messages, tok theme.Tokens, name string) {
+	tip := m.DockerFilesIn(name)
+	ui.Row(c.Key("ctrbadge")).Gap(4).Shrink(0).MaxWidth(containerBadgeMax).Padding(1, 6).Radius(theme.Capsule).
+		AlignItems(ui.Center).Background(tok.Accent.Alpha(0.14)).Label(tip).Tooltip(tip).Children(func() {
+		ui.Icon(c, icons.Docker.SVG).Size(12, 12).Shrink(0).TextColor(tok.Accent)
+		ui.Text(c, name).FontSize(theme.Caption).FontWeight(500).TextColor(tok.Accent).SingleLine().Shrink(1).MinWidth(0)
+	})
+}
+
+// containerBadgeWidth is the room containerBadge takes for name.
+func containerBadgeWidth(c *ui.Context, name string) float32 {
+	w, _ := c.MeasureText(0, ui.Span{Text: name, Size: theme.Caption})
+	return min(6+12+4+w+6, containerBadgeMax)
+}
+
+const containerBadgeMax = 180
+
+// containerFilesError is what a container's files that could not be
+// opened (err) say: why, in the app's words where Docker's are known, and
+// Docker's own message under them ("" when the first says it all).
+func containerFilesError(m locales.Messages, err error) (msg, detail string) {
+	raw := err.Error()
+	l := strings.ToLower(raw)
+	switch {
+	case errors.Is(err, scpfs.ErrContainerNoShell):
+		return m.DockerFilesNoShell(), ""
+	case errors.Is(err, scpfs.ErrContainerShellEncoding):
+		return m.DockerFilesShellEncoding(), ""
+	case strings.Contains(l, "is not running"), strings.Contains(l, "is paused"):
+		return m.DockerFilesStopped(), raw
+	case strings.Contains(l, "docker: command not found"), strings.Contains(l, "docker: not found"):
+		return m.DockerMissing(), raw
+	case strings.Contains(l, "docker daemon socket"), strings.Contains(l, "a password is required"):
+		return m.DockerDenied(), raw
+	case strings.Contains(l, "cannot connect to the docker daemon"):
+		return m.DockerFilesUnavailable(), raw
+	case strings.Contains(raw, scpfs.ErrContainerArchiveNeedsSetsid.Error()):
+		return m.DockerArchiveNeedsSetsid(), ""
+	case strings.Contains(raw, scpfs.ErrContainerArchiveUnconfirmed.Error()):
+		return m.DockerArchiveUnconfirmed(), raw
+	}
+	return securityText(m, raw), ""
+}
+
+var dockerIdentityWord = regexp.MustCompile(`[a-zA-Z0-9_.-]+`)
+
+func (a *App) containerFilesText(cn *conn, m locales.Messages, err error) (string, string) {
+	msg, detail := containerFilesError(m, err)
+	if d := cn.dockerTarget; a.settings.Privacy && d != nil {
+		mask := func(text string) string {
+			return dockerIdentityWord.ReplaceAllStringFunc(text, func(word string) string {
+				if word == d.id || word == d.name {
+					return "•••"
+				}
+				id := strings.TrimRight(word, ".")
+				if id == d.id || id == shortID(d.id) || id == d.name {
+					return "•••" + strings.TrimPrefix(word, id)
+				}
+				return word
+			})
+		}
+		msg, detail = mask(msg), mask(detail)
+	}
+	return a.pv(m.ErrGeneric(msg)), a.pv(detail)
+}
+
+func (d *dockerTarget) shellCommand() string {
+	return d.command + " exec -it " + d.id + ` sh -c "command -v bash >/dev/null && exec bash || exec sh"`
+}
+
+func (a *App) openDockerTerminal(tc *conn, ref string) bool {
 	if !session.DockerRefOK(ref) {
-		return
+		return false
 	}
-	docker := "docker"
-	if a.docker.info.Sudo {
-		docker = "sudo docker"
+	target := &dockerTarget{id: ref, name: ref, command: "docker"}
+	if d := a.docker; d != nil && d.conn == tc.id {
+		if d.info.Sudo {
+			target.command = "sudo -n docker"
+		}
+		for _, ct := range d.info.Containers {
+			if (ct.ID == ref || ct.Name == ref) && session.DockerRefOK(ct.ID) {
+				target.id, target.name = ct.ID, ct.Name
+				break
+			}
+		}
 	}
-	// The container's shell is typed once, without the host's tmux
-	// session.
-	a.openTerminal(tc.host.ID, func(cn *conn) {
+	_, err := a.openTerminal(tc.host.ID, func(cn *conn) {
 		cn.container = true
+		cn.dockerTarget = target
 		if cn.start != nil {
-			cn.start.once = docker + " exec -it " + ref + ` sh -c "command -v bash >/dev/null && exec bash || exec sh"`
 			cn.start.host = ""
 		}
 	})
+	return err == nil
 }
 
 // dockerPanel is the Docker panel's body.
@@ -337,6 +446,10 @@ func (a *App) containerActions(c *ui.Context, m locales.Messages, tc *conn, ct s
 			d.detailOpen = false
 			a.dockerShell(tc, ct.ID)
 		}
+		if (IconButton{Icon: icons.ContainerFiles, Label: m.DockerFiles(), Disabled: ct.State != "running"}).Clicked(c, "files") {
+			d.detailOpen = false
+			a.dockerFiles(tc, ct.ID)
+		}
 		ui.Spacer(c)
 		if busy {
 			ui.Spinner(c)
@@ -378,6 +491,10 @@ func (a *App) containerEntries(m locales.Messages, tc *conn, id string) []menuEn
 		menuEntry{Icon: icons.Terminal, Label: m.DockerShell(), Disabled: ct.State != "running", Do: func() {
 			d.detailOpen, d.imgOpen = false, false
 			a.dockerShell(tc, ct.ID)
+		}},
+		menuEntry{Icon: icons.ContainerFiles, Label: m.DockerFiles(), Disabled: ct.State != "running", Do: func() {
+			d.detailOpen, d.imgOpen = false, false
+			a.dockerFiles(tc, ct.ID)
 		}},
 		menuSep,
 		menuEntry{Icon: icons.Delete, Label: m.DockerRemove(), Danger: true, Disabled: busy, Do: func() {

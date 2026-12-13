@@ -27,6 +27,10 @@ type snippetState struct {
 	// inline shows each entry's actions as buttons, the rows being wide
 	// enough for them (rowActionsFit); else a More menu holds them.
 	inline bool
+	// vars is the sheet asking for a body's variables before it is sent.
+	vars        *snippetVarForm
+	varsShowing bool
+	varsHold    focusHold
 }
 
 // rowButton is a Small IconButton's width with the gap before it;
@@ -129,7 +133,11 @@ func (a *App) snippetList(c *ui.Context, m locales.Messages, tok theme.Tokens, a
 			ui.Row(c).Gap(theme.Space(1.5)).Padding(0, theme.Space(3), theme.Space(2), theme.Space(3)).Children(func() {
 				a.snippetTab(c, tok, "all", m.SnippetAll(), len(hits), !a.snippets.grouped, func() { a.snippets.grouped, a.snippets.group = false, "" })
 				for _, g := range append([]string{""}, groups...) {
-					a.snippetTab(c, tok, "g:"+g, snippetGroupTitle(m, g), counts[g], a.snippets.grouped && a.snippets.group == g, func() { a.snippets.grouped, a.snippets.group = true, g })
+					tab := a.snippetTab(c, tok, "g:"+g, snippetGroupTitle(m, g), counts[g], a.snippets.grouped && a.snippets.group == g, func() { a.snippets.grouped, a.snippets.group = true, g })
+					a.snippetGroupDragDrop(tok, tab, g, true)
+					if g != "" {
+						a.contextMenu(tab, func() []menuEntry { return a.snippetGroupMenu(m, g) })
+					}
 				}
 			})
 		})
@@ -189,7 +197,7 @@ func searchField(c *ui.Context, m locales.Messages, tok theme.Tokens, key string
 
 // snippetTab is a capsule choosing a group, or all of them, with how many
 // of its entries match the search.
-func (a *App) snippetTab(c *ui.Context, tok theme.Tokens, key, label string, count int, on bool, choose func()) {
+func (a *App) snippetTab(c *ui.Context, tok theme.Tokens, key, label string, count int, on bool, choose func()) ui.Element {
 	b := ui.ButtonBase(c.Key("snippet:tab:"+key)).Label(label).Role(ui.RoleTab).Selected(on).Padding(theme.Space(1), theme.Space(2.5)).
 		Gap(theme.Space(1.5)).Radius(theme.Capsule).AlignItems(ui.Center).Shrink(0).Cursor(ui.CursorPointer)
 	// Chosen, it is raised as a segmented control's choice is.
@@ -210,6 +218,7 @@ func (a *App) snippetTab(c *ui.Context, tok theme.Tokens, key, label string, cou
 	if b.Clicked() {
 		choose()
 	}
+	return b
 }
 
 // accentWash is how much accent fills what is chosen, more in the dark.
@@ -226,11 +235,15 @@ func (a *App) snippetSection(c *ui.Context, m locales.Messages, tok theme.Tokens
 	if first {
 		top = theme.Space(1)
 	}
-	ui.Row(c.Key("snippet:sec:"+g)).FillWidth().Padding(top, theme.Space(2), theme.Space(1), theme.Space(2)).Gap(theme.Space(1.5)).AlignItems(ui.Center).Children(func() {
+	sec := ui.Row(c.Key("snippet:sec:"+g)).FillWidth().Padding(top, theme.Space(2), theme.Space(1), theme.Space(2)).Gap(theme.Space(1.5)).AlignItems(ui.Center).Children(func() {
 		dot(c, snippetTint(tok, g))
 		ui.Text(c, snippetGroupTitle(m, g)).FontSize(theme.Caption).FontWeight(600).TextColor(tok.TextMuted).Shrink(1).SingleLine()
 		ui.Text(c, strconv.Itoa(count)).FontSize(theme.Caption).TextColor(tok.TextMuted).SingleLine()
 	})
+	a.snippetGroupDragDrop(tok, sec, g, false)
+	if g != "" {
+		a.contextMenu(sec, func() []menuEntry { return a.snippetGroupMenu(m, g) })
+	}
 }
 
 // snippetTint is a group's identity tint, the accent for the default one.
@@ -330,6 +343,9 @@ func (a *App) snippetRow(c *ui.Context, m locales.Messages, tok theme.Tokens, n 
 				Padding(theme.Space(2)).Gap(theme.Space(2.5)).AlignItems(ui.Center).Justify(ui.Start).Cursor(ui.CursorPointer)
 			// The row around it shows the choice, in place of the list's fill.
 			row.Background(tok.Accent.Alpha(0)).TextColor(tok.Text)
+			if a.snippetDragOK() {
+				row.Drag(dragSnippet{n.ID})
+			}
 			row.Children(func() {
 				softTile(c, icons.API, snippetTint(tok, n.Group), 28)
 				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(theme.Space(0.5)).Children(func() {
@@ -374,6 +390,7 @@ func (a *App) snippetRow(c *ui.Context, m locales.Messages, tok theme.Tokens, n 
 			})
 		})
 	})
+	a.snippetRowDragDrop(tok, box, n)
 	a.contextMenu(box, func() []menuEntry { return a.snippetMenu(m, n, disabled) })
 }
 
@@ -405,7 +422,9 @@ func (a *App) snippetMenu(m locales.Messages, n assets.Snippet, disabled bool) [
 	if n.SendEnter {
 		out = append(out, menuEntry{Icon: icons.Paste, Label: m.SnippetInsert(), Disabled: disabled, Do: func() { a.startSnippet(m, n.ID, false) }}, menuSep)
 	}
-	return append(out, menuEntry{Icon: icons.Edit, Label: m.Edit(), Do: func() { a.openSnippet(m, n, false) }}, menuEntry{Icon: icons.Copy, Label: m.SnippetDuplicate(), Do: func() { a.openSnippet(m, n, true) }}, menuEntry{Icon: icons.Delete, Label: m.Delete(), Danger: true, Do: func() { a.snippets.deleteID = n.ID; a.snippets.deleting = true }})
+	out = append(out, menuEntry{Icon: icons.Edit, Label: m.Edit(), Do: func() { a.openSnippet(m, n, false) }}, menuEntry{Icon: icons.Copy, Label: m.SnippetDuplicate(), Do: func() { a.openSnippet(m, n, true) }}, menuSep)
+	out = append(out, a.snippetOrderEntries(m, n)...)
+	return append(out, menuSep, menuEntry{Icon: icons.Delete, Label: m.Delete(), Danger: true, Do: func() { a.snippets.deleteID = n.ID; a.snippets.deleting = true }})
 }
 func (a *App) startSnippet(m locales.Messages, id string, enter bool) {
 	if !a.unlocked() {

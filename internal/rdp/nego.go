@@ -2,6 +2,7 @@ package rdp
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"encoding/binary"
 	"errors"
@@ -12,6 +13,7 @@ import (
 )
 
 const (
+	protocolRDP      uint32 = 0
 	protocolTLS      uint32 = 1
 	protocolHybrid   uint32 = 2
 	protocolHybridEx uint32 = 8
@@ -53,26 +55,36 @@ func connectTransport(ctx context.Context, cfg Config, password []uint16, report
 		return nil, false, err
 	}
 	report(StepTLS)
-	conn, retry, err := secureRDP(ctx, raw, cfg, minTLS)
-	if err != nil {
-		return nil, retry, err
-	}
-	if protocol != protocolTLS {
-		report(StepAuth)
-		if err = credSSP(conn, cfg, password); err != nil {
-			return nil, false, err
+	var conn net.Conn = raw
+	var certHash [32]byte
+	if protocol != protocolRDP {
+		tlsConn, retry, err := secureRDP(ctx, raw, cfg, minTLS)
+		if err != nil {
+			return nil, retry, err
 		}
-		if protocol == protocolHybridEx {
-			if err = readEarlyAuthorization(conn); err != nil {
+		if peer := tlsConn.ConnectionState().PeerCertificates; len(peer) > 0 {
+			certHash = sha256.Sum256(peer[0].Raw)
+		}
+		conn = tlsConn
+		if protocol != protocolTLS {
+			report(StepAuth)
+			if err = credSSP(tlsConn, cfg, password); err != nil {
 				return nil, false, err
+			}
+			if protocol == protocolHybridEx {
+				if err = readEarlyAuthorization(tlsConn); err != nil {
+					return nil, false, err
+				}
 			}
 		}
 	}
-	transport := &rdpTransport{Conn: conn, protocol: protocol}
+	transport := &rdpTransport{Conn: conn, protocol: protocol, cert: certHash}
 	if err = transport.connectMCS(cfg); err != nil {
+		transport.clearKeys()
 		return nil, false, err
 	}
 	if !stop() || ctx.Err() != nil {
+		transport.clearKeys()
 		return nil, false, &Error{Kind: KindNetwork, Err: ctx.Err()}
 	}
 	ok = true
@@ -106,7 +118,7 @@ func secureRDP(ctx context.Context, raw net.Conn, cfg Config, minVersion uint16)
 		if !retry && tlsHandshakeNetworkError(err) {
 			return nil, false, transportError(err)
 		}
-		return nil, retry, &Error{Kind: KindSecurity, Reason: ReasonProtocol, Err: err}
+		return nil, retry, &Error{Kind: KindSecurity, Err: err}
 	}
 	return conn, false, nil
 }
@@ -138,10 +150,14 @@ func rdpHostname(addr string) string {
 }
 
 func requestedProtocols(mode Security) uint32 {
-	if mode == SecurityTLS {
+	switch mode {
+	case SecurityRDP:
+		return protocolRDP
+	case SecurityTLS:
 		return protocolTLS
+	default:
+		return protocolTLS | protocolHybrid | protocolHybridEx
 	}
-	return protocolTLS | protocolHybrid | protocolHybridEx
 }
 
 func negotiateRDP(conn io.ReadWriter, mode Security) (uint32, error) {
@@ -163,7 +179,10 @@ func parseRDPSelection(p []byte, mode Security, requested uint32) (uint32, error
 		return 0, protocolError("invalid X.224 connection confirm")
 	}
 	if len(p) == 7 {
-		return 0, securityError(0, "standard RDP security is unsupported")
+		if mode == SecurityRDP {
+			return protocolRDP, nil
+		}
+		return 0, securityReasonError(ReasonStandardRDPOnly, 0, "server permits only standard RDP security")
 	}
 	if len(p) != 15 || binary.LittleEndian.Uint16(p[9:11]) != 8 {
 		return 0, protocolError("invalid RDP negotiation response length")
@@ -171,6 +190,15 @@ func parseRDPSelection(p []byte, mode Security, requested uint32) (uint32, error
 	value := binary.LittleEndian.Uint32(p[11:15])
 	switch p[7] {
 	case 2:
+		if mode == SecurityRDP {
+			if value == protocolRDP {
+				return protocolRDP, nil
+			}
+			return 0, securityError(value, "server selected a disallowed RDP security protocol")
+		}
+		if value == protocolRDP {
+			return 0, securityReasonError(ReasonStandardRDPOnly, value, "server selected standard RDP security")
+		}
 		if (value == protocolTLS || value == protocolHybrid || value == protocolHybridEx) &&
 			requested&value != 0 && (mode != SecurityNLA || value != protocolTLS) {
 			return value, nil
@@ -187,24 +215,28 @@ func parseRDPSelection(p []byte, mode Security, requested uint32) (uint32, error
 }
 
 func rdpNegotiationFailure(code uint32) error {
+	reason := ReasonNone
 	message := "server rejected RDP security negotiation"
 	switch code {
 	case 1:
 		message = "server requires enhanced RDP security"
 	case 2:
+		reason = ReasonStandardRDPOnly
 		message = "server permits only standard RDP security"
 	case 3:
+		reason = ReasonServerNoCert
 		message = "server has no valid RDP authentication certificate"
 	case 4:
 		message = "server rejected inconsistent RDP security protocols"
 	case 5:
+		reason = ReasonNLARequired
 		message = "server requires RDP Network Level Authentication"
 	case 6:
 		message = "server requires TLS client authentication with a certificate"
 	case 7:
 		message = "server requires Microsoft Entra ID authentication"
 	}
-	return securityError(code, message)
+	return securityReasonError(reason, code, message)
 }
 
 func readEarlyAuthorization(r io.Reader) error {
@@ -285,7 +317,11 @@ func protocolError(message string) error {
 }
 
 func securityError(code uint32, message string) error {
-	return &Error{Kind: KindSecurity, Reason: ReasonProtocol, Code: code, Err: fmt.Errorf("%s (0x%08x)", message, code)}
+	return securityReasonError(ReasonNone, code, message)
+}
+
+func securityReasonError(reason Reason, code uint32, message string) error {
+	return &Error{Kind: KindSecurity, Reason: reason, Code: code, Err: fmt.Errorf("%s (0x%08x)", message, code)}
 }
 
 func transportError(err error) error {

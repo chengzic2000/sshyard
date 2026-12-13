@@ -92,11 +92,13 @@ func crumbFit(widths []float32, room, more float32) (shown []int, hidden []int) 
 }
 
 // The breadcrumbs' measures: the room around a crumb's text, the
-// chevron after it, the root's icon and the ellipsis.
+// chevron after it, the root's icon, the ellipsis and the max width of
+// the Windows drive switcher label.
 const (
-	crumbPad     = 8
-	crumbChevron = 16
-	crumbIcon    = 12
+	crumbPad       = 8
+	crumbChevron   = 16
+	crumbIcon      = 12
+	driveCrumbMaxW = 140
 )
 
 // crumbsBar is the path of a side's folder, between its header and its
@@ -111,9 +113,14 @@ func (a *App) crumbsBar(c *ui.Context, cn *conn, remote bool, tok theme.Tokens, 
 		a.pathField(c, cn, remote, m)
 		return
 	}
-	cs := crumbsOf(sd.dir, remote)
-	if len(cs) == 0 {
-		return
+	localDrives := !remote && supportsLocalDrives()
+	atDrives := !remote && fs.local.drivesView
+	var cs []crumb
+	if !atDrives {
+		cs = crumbsOf(sd.dir, remote)
+		if len(cs) == 0 {
+			return
+		}
 	}
 	key, rootIcon := "lcrumbs", icons.LocalDisk
 	if remote {
@@ -129,10 +136,25 @@ func (a *App) crumbsBar(c *ui.Context, cn *conn, remote bool, tok theme.Tokens, 
 		}
 		return false
 	})
+	if atDrives {
+		bar.Children(func() {
+			a.driveCrumb(c, cn, tok, m, "", true)
+			ui.Spacer(c)
+			if (IconButton{Icon: icons.Edit, Label: m.TypePath(), Size: Tiny}).Clicked(c, "typepath") {
+				sd.startTyping()
+			}
+		})
+		return
+	}
 	widths := make([]float32, len(cs))
 	for i, cr := range cs {
 		w := float32(crumbIcon)
-		if i > 0 {
+		switch {
+		case i == 0 && localDrives:
+			lbl := driveCrumbLabel(sd.dir, false, m)
+			tw, _ := c.MeasureText(0, ui.Span{Text: lbl, Size: theme.Footnote})
+			w = crumbIcon + 3 + min(tw, driveCrumbMaxW) + 3 + crumbIcon
+		case i > 0:
 			w, _ = c.MeasureText(0, ui.Span{Text: shownName(cr.name), Size: theme.Footnote})
 		}
 		widths[i] = w + crumbPad + crumbChevron
@@ -163,6 +185,10 @@ func (a *App) crumbsBar(c *ui.Context, cn *conn, remote bool, tok theme.Tokens, 
 				continue
 			}
 			cr, last := cs[i], i == len(cs)-1
+			if i == 0 && localDrives {
+				a.driveCrumb(c, cn, tok, m, cr.path, last)
+				continue
+			}
 			var ic *icons.Icon
 			name := shownName(cr.name)
 			if i == 0 {
@@ -189,6 +215,52 @@ func (a *App) crumbsBar(c *ui.Context, cn *conn, remote bool, tok theme.Tokens, 
 			sd.startTyping()
 		}
 	})
+}
+
+// driveCrumb draws the Windows local drive switcher in place of the root
+// crumb and opens the drive drop-down menu on click.
+func (a *App) driveCrumb(c *ui.Context, cn *conn, tok theme.Tokens, m locales.Messages, curRoot string, last bool) {
+	l := &cn.fs.local
+	dKey := driveMenuKey(cn)
+	wasOpen := a.menu.key == dKey
+	lbl := driveCrumbLabel(l.dir, l.drivesView, m)
+	ic := l.driveCrumbIcon(curRoot)
+	el := driveCrumbButton(c, tok, "crumb:0", lbl, m.SwitchDrive(), ic, last, wasOpen)
+	a.dropDown(c, dKey, el, false, func() []menuEntry {
+		if !wasOpen {
+			a.refreshLocalDrives(l, false)
+			wasOpen = true
+		}
+		return a.driveMenuEntries(cn, m)
+	})
+}
+
+// driveCrumbButton renders the root drive switcher: its drive icon, compact
+// label ("C:" or "This PC") and a small drop-down chevron.
+func driveCrumbButton(c *ui.Context, tok theme.Tokens, key, label, tip string, ic *icons.Icon, last, open bool) ui.Element {
+	b := ui.ButtonBase(c.Key(key)).Label(tip).Tooltip(tip).Padding(2, 4).Gap(3).Radius(theme.RadiusSmall).
+		AlignItems(ui.Center).MinWidth(0).Shrink(0).Cursor(ui.CursorPointer)
+	fg := tok.TextMuted
+	switch {
+	case b.Pressed():
+		b.Background(tok.Text.Alpha(0.14))
+		fg = tok.Text
+	case b.Hovered() || open:
+		b.Background(tok.Text.Alpha(0.08))
+		fg = tok.Text
+	}
+	if last {
+		fg = tok.Text
+	}
+	b.Children(func() {
+		ui.Icon(c, ic.SVG).Size(crumbIcon, crumbIcon).Shrink(0).TextColor(fg)
+		t := ui.Text(c, label).FontSize(theme.Footnote).TextColor(fg).SingleLine().MaxWidth(driveCrumbMaxW)
+		if last {
+			t.FontWeight(600)
+		}
+		ui.Icon(c, icons.Collapse.SVG).Size(crumbIcon, crumbIcon).Shrink(0).TextColor(fg)
+	})
+	return b
 }
 
 // crumbTypeButton is the room the button that types a path takes.
@@ -236,7 +308,7 @@ func (a *App) goToTyped(cn *conn, remote bool, typed string) {
 	if remote {
 		home = cn.fs.remote.home
 	}
-	if dir := typedPath(typed, sd.dir, home, remote); dir != "" && dir != sd.dir {
+	if dir := typedPath(typed, sd.dir, home, remote); dir != "" && (dir != sd.dir || (!remote && cn.fs.local.drivesView)) {
 		a.goTo(cn, remote, dir)
 	}
 }
@@ -253,12 +325,20 @@ func typedPath(typed, dir, home string, remote bool) string {
 		return ""
 	}
 	if !remote {
+		if supportsLocalDrives() {
+			if root, ok := sftpsvc.ExpandWindowsDriveShorthand(p); ok {
+				return root
+			}
+		}
 		switch {
 		case p == "~":
 			p = home
 		case strings.HasPrefix(p, "~/") || strings.HasPrefix(p, "~"+string(filepath.Separator)):
 			p = filepath.Join(home, p[2:])
 		case !filepath.IsAbs(p):
+			if dir == "" {
+				return ""
+			}
 			p = filepath.Join(dir, p)
 		}
 		return filepath.Clean(p)

@@ -24,6 +24,9 @@ type ToolView struct {
 	Status     string
 	Paths      []string
 	Raw        string
+	Command    string
+	Dir        string
+	Output     string
 	Diff       string
 	TerminalID string
 }
@@ -102,7 +105,9 @@ func toolFromCall(c *sdk.SessionUpdateToolCall) *ToolView {
 		Paths:  locationPaths(c.Locations),
 		Raw:    rawJSON(c.RawInput),
 	}
+	v.readInput(c.RawInput)
 	v.Diff, v.TerminalID = toolContent(c.Content)
+	v.Output = toolResultText(c.Content, c.RawOutput)
 	return v
 }
 
@@ -117,8 +122,66 @@ func toolFromUpdate(c *sdk.SessionToolCallUpdate) *ToolView {
 	if c.Status != nil {
 		v.Status = string(*c.Status)
 	}
+	v.readInput(c.RawInput)
 	v.Diff, v.TerminalID = toolContent(c.Content)
+	v.Output = toolResultText(c.Content, c.RawOutput)
 	return v
+}
+
+// readInput extracts display data only; permission grading uses actionFrom.
+func (v *ToolView) readInput(input any) {
+	raw, _ := input.(map[string]any)
+	if args, ok := raw["arguments"].(map[string]any); ok {
+		raw = args
+	}
+	v.Command = commandOf(raw)
+	v.Dir = firstString(raw, "cwd", "dir")
+	if len(v.Paths) == 0 {
+		if p := firstString(raw, "path", "file"); p != "" {
+			v.Paths = []string{p}
+		}
+	}
+}
+
+func toolResultText(content []sdk.ToolCallContent, raw any) string {
+	var parts []string
+	for _, c := range content {
+		if c.Content != nil {
+			if text := blockText(c.Content.Content); text != "" {
+				parts = append(parts, text)
+			}
+		}
+	}
+	if len(parts) == 0 {
+		parts = append(parts, rawToolResultText(raw))
+	}
+	return clip(strings.Join(parts, "\n"), 1<<20)
+}
+
+// Agents report MCP text as a result/error envelope, a CallToolResult, or
+// its content array. Read only those display fields, never arbitrary metadata.
+func rawToolResultText(raw any) string {
+	var parts []string
+	switch out := raw.(type) {
+	case string:
+		return out
+	case []any:
+		for _, block := range out {
+			if text := rawToolResultText(block); text != "" {
+				parts = append(parts, text)
+			}
+		}
+	case map[string]any:
+		for _, key := range []string{"result", "content", "error"} {
+			if text := rawToolResultText(out[key]); text != "" {
+				parts = append(parts, text)
+			}
+		}
+		if len(parts) == 0 {
+			return firstString(out, "text", "message", "output")
+		}
+	}
+	return strings.Join(parts, "\n")
 }
 
 func locationPaths(locs []sdk.ToolCallLocation) []string {

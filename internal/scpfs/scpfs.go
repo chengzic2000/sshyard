@@ -9,6 +9,7 @@ package scpfs
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -37,7 +38,9 @@ var ErrNoShell = errors.New("scp: the server runs no commands")
 
 // remote is a server, as probed once per connection.
 type remote struct {
-	conn *ssh.Client
+	conn      *ssh.Client
+	container *Container
+	ctx       context.Context
 	// home is where the login starts.
 	home string
 	// gnu: stat takes -c formats (GNU, busybox); else BSD's -f.
@@ -83,7 +86,12 @@ func remoteOf(conn *ssh.Client) (*remote, error) {
 		}()
 	}
 	remotes.Unlock()
-	p.once.Do(func() { p.r, p.err = probeRemote(conn) })
+	p.once.Do(func() {
+		p.r = &remote{conn: conn}
+		if err := probeRemote(p.r); err != nil {
+			p.err = fmt.Errorf("%w: %w", ErrNoShell, err)
+		}
+	})
 	if p.err != nil {
 		remotes.Lock()
 		if remotes.m[conn] == p {
@@ -94,18 +102,17 @@ func remoteOf(conn *ssh.Client) (*remote, error) {
 	return p.r, p.err
 }
 
-func probeRemote(conn *ssh.Client) (*remote, error) {
-	r := &remote{conn: conn}
+func probeRemote(r *remote) error {
 	out, err := r.output(`pwd
 if stat -c %s / >/dev/null 2>&1; then echo gnu; elif stat -f %z / >/dev/null 2>&1; then echo bsd; else echo ls; fi
 if command -v scp >/dev/null 2>&1; then echo scp; else echo cat; fi
 if command -v xargs >/dev/null 2>&1; then echo xargs; else echo loop; fi`)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrNoShell, err)
+		return err
 	}
 	lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
 	if len(lines) < 4 || !path.IsAbs(lines[len(lines)-4]) {
-		return nil, fmt.Errorf("%w: %q", ErrNoShell, out)
+		return fmt.Errorf("invalid shell probe: %q", out)
 	}
 	n := len(lines)
 	r.home = lines[n-4]
@@ -113,7 +120,7 @@ if command -v xargs >/dev/null 2>&1; then echo xargs; else echo loop; fi`)
 	r.ls = lines[n-3] == "ls" || noStat
 	r.scp = lines[n-2] == "scp" && !noSCP
 	r.xargs = lines[n-1] == "xargs"
-	return r, nil
+	return nil
 }
 
 // NewClient is an SFTP client of conn's server served by commands; closing
@@ -123,8 +130,18 @@ func NewClient(conn *ssh.Client) (*sftp.Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	return r.newClient()
+}
+
+func (r *remote) newClient() (*sftp.Client, error) {
 	cr, sw := io.Pipe() // the server writes, the client reads
 	sr, cw := io.Pipe() // the client writes, the server reads
+	var writer io.WriteCloser = cw
+	if r.container != nil {
+		var cancel context.CancelFunc
+		r.ctx, cancel = context.WithCancel(context.Background())
+		writer = cancelOnClose{cw, cancel}
+	}
 	h := &handlers{r: r}
 	srv := sftp.NewRequestServer(pipeConn{sr, sw}, sftp.Handlers{FileGet: h, FilePut: h, FileCmd: h, FileList: h}, sftp.WithStartDirectory(r.home))
 	go func() {
@@ -132,9 +149,9 @@ func NewClient(conn *ssh.Client) (*sftp.Client, error) {
 		srv.Close()
 		cr.Close()
 	}()
-	c, err := sftp.NewClientPipe(cr, cw)
+	c, err := sftp.NewClientPipe(cr, writer)
 	if err != nil {
-		cw.Close()
+		writer.Close()
 		return nil, err
 	}
 	return c, nil
@@ -158,14 +175,21 @@ func quote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + 
 
 // run runs script on the server with stdin, its output to stdout.
 func (r *remote) run(script string, stdin io.Reader, stdout io.Writer) error {
+	if r.ctx != nil && r.ctx.Err() != nil {
+		return r.ctx.Err()
+	}
 	s, err := r.conn.NewSession()
 	if err != nil {
 		return err
 	}
 	defer s.Close()
+	if r.ctx != nil {
+		stop := context.AfterFunc(r.ctx, func() { s.Close() })
+		defer stop()
+	}
 	var stderr limited
 	s.Stdin, s.Stdout, s.Stderr = stdin, stdout, &stderr
-	return scriptError(s.Run(script), stderr.String())
+	return r.commandError(s.Run(r.command(script)), stderr.String())
 }
 
 func (r *remote) output(script string) ([]byte, error) {
@@ -622,8 +646,9 @@ type reader struct {
 	// size is what scp said the file holds; -1 reading with cat.
 	size int64
 	// waited is set once cat's end was waited for, with why it failed.
-	waited  bool
-	waitErr error
+	waited      bool
+	waitErr     error
+	stopContext func() bool
 }
 
 func (rd *reader) ReadAt(p []byte, off int64) (int, error) {
@@ -666,7 +691,7 @@ func (rd *reader) end(err error) error {
 		return err
 	}
 	if !rd.waited {
-		rd.waited, rd.waitErr = true, scriptError(rd.s.Wait(), rd.errs.String())
+		rd.waited, rd.waitErr = true, rd.r.commandError(rd.s.Wait(), rd.errs.String())
 	}
 	if rd.waitErr != nil {
 		return rd.waitErr
@@ -676,6 +701,9 @@ func (rd *reader) end(err error) error {
 
 func (rd *reader) start() error {
 	rd.stop()
+	if rd.r.ctx != nil && rd.r.ctx.Err() != nil {
+		return rd.r.ctx.Err()
+	}
 	s, err := rd.r.conn.NewSession()
 	if err != nil {
 		return err
@@ -692,7 +720,14 @@ func (rd *reader) start() error {
 	if rd.r.scp {
 		cmd = "scp -f -- " + quote(rd.path)
 	}
-	if err := s.Start(cmd); err != nil {
+	if rd.r.ctx != nil {
+		rd.stopContext = context.AfterFunc(rd.r.ctx, func() { s.Close() })
+	}
+	if err := s.Start(rd.r.command(cmd)); err != nil {
+		if rd.stopContext != nil {
+			rd.stopContext()
+			rd.stopContext = nil
+		}
 		s.Close()
 		return err
 	}
@@ -752,6 +787,10 @@ func ack(r *bufio.Reader) error {
 }
 
 func (rd *reader) stop() {
+	if rd.stopContext != nil {
+		rd.stopContext()
+		rd.stopContext = nil
+	}
 	if rd.s != nil {
 		rd.in.Close()
 		rd.s.Close()

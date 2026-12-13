@@ -69,7 +69,7 @@ func (a *App) systemRequest(h assets.Host, c *conn) rdplaunch.Request {
 		Address:   h.Addr(),
 		User:      a.loginUser(h),
 		Domain:    o.Domain,
-		TLS:       o.Security == "tls",
+		TLS:       o.Security == "tls" || o.Security == "rdp",
 		Width:     o.Width,
 		Height:    o.Height,
 		Admin:     o.Admin,

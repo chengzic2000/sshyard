@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/Licoy/sshyard/internal/session"
 	"github.com/Licoy/sshyard/internal/sshtest"
+	"github.com/Licoy/sshyard/internal/uploadfilter"
 	"github.com/pkg/sftp"
 )
 
@@ -148,7 +150,7 @@ func TestPlanUploadFolderWithTrailingSeparator(t *testing.T) {
 	tree(t, local, "logs")
 	ts := newQueue(r)
 	c, _ := r.get(context.Background())
-	items, err := c.PlanUpload(context.Background(), []string{filepath.Join(local, "logs") + string(filepath.Separator)}, root)
+	items, _, err := c.PlanUpload(context.Background(), []string{filepath.Join(local, "logs") + string(filepath.Separator)}, root, uploadfilter.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,6 +162,65 @@ func TestPlanUploadFolderWithTrailingSeparator(t *testing.T) {
 	want := snapshot(t, filepath.Join(local, "logs"))
 	if got := snapshot(t, filepath.Join(root, "logs")); fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("uploaded tree differs: %d vs %d entries", len(got), len(want))
+	}
+}
+
+func TestPlanUploadFiltersFolders(t *testing.T) {
+	r, remote := queueServer(t)
+	c, err := r.get(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := t.TempDir()
+	folder := filepath.Join(local, "project")
+	for name, content := range map[string]string{
+		"project/.gitignore":    "*.tmp\n!.git/\n",
+		"project/.git/config":   "git metadata",
+		"project/.Trashes/item": "system file",
+		"project/sub/THUMBS.DB": "system file",
+		"project/sub/work.tmp":  "ignored",
+		"project/sub/keep.txt":  "keep",
+		".DS_Store":             "selected",
+		"explicit.tmp":          "selected",
+	} {
+		file := filepath.Join(local, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		name        string
+		opts        uploadfilter.Options
+		wantSkipped []string
+	}{
+		{name: "both off"},
+		{name: "system", opts: uploadfilter.Options{IgnoreSystemFiles: true}, wantSkipped: []string{"project/.Trashes", "project/sub/THUMBS.DB"}},
+		{name: "gitignore", opts: uploadfilter.Options{UseGitignore: true}, wantSkipped: []string{"project/.git", "project/sub/work.tmp"}},
+		{name: "both on", opts: uploadfilter.Options{IgnoreSystemFiles: true, UseGitignore: true}, wantSkipped: []string{"project/.Trashes", "project/.git", "project/sub/THUMBS.DB", "project/sub/work.tmp"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srcs := []string{folder, filepath.Join(local, ".DS_Store"), filepath.Join(local, "explicit.tmp")}
+			items, skipped, err := c.PlanUpload(t.Context(), srcs, remote, tc.opts)
+			if err != nil || !slices.Equal(skipped, tc.wantSkipped) {
+				t.Fatalf("skipped = %q, err = %v; want %q", skipped, err, tc.wantSkipped)
+			}
+			want := []string{"project", "project/.Trashes", "project/.Trashes/item", "project/.git", "project/.git/config", "project/.gitignore", "project/sub", "project/sub/THUMBS.DB", "project/sub/keep.txt", "project/sub/work.tmp", ".DS_Store", "explicit.tmp"}
+			want = slices.DeleteFunc(want, func(name string) bool {
+				return slices.ContainsFunc(tc.wantSkipped, func(skip string) bool {
+					return name == skip || strings.HasPrefix(name, skip+"/")
+				})
+			})
+			var got []string
+			for _, item := range items {
+				got = append(got, item.Rel)
+			}
+			if !slices.Equal(got, want) {
+				t.Fatalf("items = %q; want %q", got, want)
+			}
+		})
 	}
 }
 
@@ -186,7 +247,7 @@ func TestQueueUploadsAndDownloadsTrees(t *testing.T) {
 			}
 			ts.onWrite = func(*Transfer, int64) { time.Sleep(time.Millisecond) }
 			c, _ := r.get(context.Background())
-			items, err := c.PlanUpload(context.Background(), []string{filepath.Join(local, "logs")}, root)
+			items, _, err := c.PlanUpload(context.Background(), []string{filepath.Join(local, "logs")}, root, uploadfilter.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -222,7 +283,10 @@ func TestQueueUploadsAndDownloadsTrees(t *testing.T) {
 				t.Fatalf("downloaded tree differs: %d vs %d entries", len(got), len(want))
 			}
 			// planned again, everything is there already
-			items, _ = c.PlanUpload(context.Background(), []string{filepath.Join(local, "logs")}, root)
+			items, _, err = c.PlanUpload(context.Background(), []string{filepath.Join(local, "logs")}, root, uploadfilter.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
 			for _, it := range items {
 				if !it.IsDir && !it.Exists {
 					t.Fatalf("%s not seen as existing", it.Rel)
@@ -279,7 +343,7 @@ func TestQueueUploadMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	items, err := c.PlanUpload(t.Context(), []string{folder}, root)
+	items, _, err := c.PlanUpload(t.Context(), []string{folder}, root, uploadfilter.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -381,6 +445,178 @@ func TestQueueUploadDestinationFolderModes(t *testing.T) {
 		if !tc.ok && (tr.State != Failed || !errors.Is(tr.Err, ErrUnsafeDestination) || tr.Attempt != 0 || statErr == nil) {
 			t.Errorf("%s: %v %v after %d retries, want ErrUnsafeDestination at once", tc.name, tr.State, tr.Err, tr.Attempt)
 		}
+	}
+}
+
+func TestQueueUploadAllowUnsafeHardening(t *testing.T) {
+	r, root := queueServer(t)
+	openDir := filepath.Join(root, "open")
+	if err := os.Mkdir(openDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(openDir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	safeDir := filepath.Join(root, "safe")
+	if err := os.Mkdir(safeDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Authorized upload succeeds into 0777 and skips post-close chtimes by path,
+	// whereas a normal 0755 folder preserves mtime.
+	src := filepath.Join(t.TempDir(), "di.php")
+	if err := os.WriteFile(src, []byte("<?php echo 1;"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	oldMod := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
+	if err := os.Chtimes(src, oldMod, oldMod); err != nil {
+		t.Fatal(err)
+	}
+	ts := newQueue(r)
+	ts.AddAllowUnsafe(Upload, src, openDir+"/di.php", "di.php")
+	ts.Add(Upload, src, safeDir+"/di.php", "di.php")
+	ts.Wait()
+	list := ts.List()
+	if list[0].State != Done || list[1].State != Done {
+		t.Fatalf("uploads failed: %+v", list)
+	}
+	got, err := os.ReadFile(filepath.Join(openDir, "di.php"))
+	if err != nil || string(got) != "<?php echo 1;" {
+		t.Fatalf("open upload content = %q, %v", got, err)
+	}
+	openInfo, err := os.Stat(filepath.Join(openDir, "di.php"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if openInfo.ModTime().Equal(oldMod) {
+		t.Fatalf("0777 upload unexpectedly ran chtimes by path: %v", openInfo.ModTime())
+	}
+	safeInfo, err := os.Stat(filepath.Join(safeDir, "di.php"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !safeInfo.ModTime().Equal(oldMod) {
+		t.Fatalf("0755 upload lost mtime: got %v want %v", safeInfo.ModTime(), oldMod)
+	}
+
+	// 2. Resuming in a 0777 folder never reopens the prior part by path: even
+	// if an attacker replaces the prior part with a symlink to an outside file,
+	// resume creates a fresh O_EXCL part and leaves the outside file untouched.
+	outside := filepath.Join(t.TempDir(), "outside.txt")
+	if err := os.WriteFile(outside, []byte("untouched"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bigPath := filepath.Join(t.TempDir(), "big.bin")
+	big := bigFile(t, bigPath, 256<<10)
+	ts2 := newQueue(r)
+	paused := make(chan struct{}, 1)
+	hold := make(chan struct{})
+	var pauseOnce sync.Once
+	ts2.onWrite = func(tr *Transfer, done int64) {
+		pauseOnce.Do(func() {
+			paused <- struct{}{}
+			<-hold
+		})
+	}
+	id := ts2.AddAllowUnsafe(Upload, bigPath, openDir+"/big.bin", "big.bin")
+	<-paused
+	ts2.Pause(id)
+	close(hold)
+	ts2.Wait()
+	firstPart := ts2.List()[0].part
+	_ = os.Remove(firstPart)
+	if err := os.Symlink(outside, firstPart); err != nil {
+		t.Fatal(err)
+	}
+	ts2.onWrite = nil
+	ts2.Resume(id)
+	ts2.Wait()
+	tr := ts2.List()[0]
+	if tr.State != Done {
+		t.Fatalf("resumed 0777 upload failed: %+v", tr)
+	}
+	if tr.part == firstPart {
+		t.Fatalf("0777 resume reused previous part name %q", firstPart)
+	}
+	if got, _ := os.ReadFile(outside); string(got) != "untouched" {
+		t.Fatalf("outside symlink target modified during 0777 resume: %q", got)
+	}
+	if got, _ := os.ReadFile(filepath.Join(openDir, "big.bin")); !bytes.Equal(got, big) {
+		t.Fatalf("resumed 0777 file content mismatch (got %d bytes, want %d)", len(got), len(big))
+	}
+
+	// 3. If the closed part is swapped for a symlink before rename, transfer
+	// fails immediately with ErrPartChanged and does not create the destination.
+	ts3 := newQueue(r)
+	ts3.beforePartCheck = func(tr *Transfer, part string) {
+		_ = os.Remove(part)
+		_ = os.Symlink(outside, part)
+	}
+	ts3.AddAllowUnsafe(Upload, src, openDir+"/swapped.php", "swapped.php")
+	ts3.Wait()
+	tr = ts3.List()[0]
+	if tr.State != Failed || !errors.Is(tr.Err, ErrPartChanged) || tr.Attempt != 0 {
+		t.Fatalf("swapped symlink part accepted: %+v", tr)
+	}
+	if _, err := os.Lstat(filepath.Join(openDir, "swapped.php")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("swapped destination created: %v", err)
+	}
+	if got, _ := os.ReadFile(outside); string(got) != "untouched" {
+		t.Fatalf("outside modified: %q", got)
+	}
+
+	// 4. Ancestor symlinks remain forbidden even when unsafe destinations are allowed.
+	link := filepath.Join(root, "link-open")
+	if err := os.Symlink(openDir, link); err != nil {
+		t.Fatal(err)
+	}
+	ts4 := newQueue(r)
+	ts4.AddAllowUnsafe(Upload, src, link+"/via-link.php", "via-link.php")
+	ts4.Wait()
+	tr = ts4.List()[0]
+	if tr.State != Failed || !errors.Is(tr.Err, ErrUnsafePath) || tr.Attempt != 0 {
+		t.Fatalf("symlink ancestor allowed with AddAllowUnsafe: %+v", tr)
+	}
+}
+
+func TestUnsafeDestinationsPlanDetection(t *testing.T) {
+	r, root := queueServer(t)
+	c, err := r.get(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mk := func(rel string, mode fs.FileMode) string {
+		p := filepath.Join(root, rel)
+		if err := os.MkdirAll(p, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(p, mode); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	open1 := mk("open1", 0o777)
+	open2 := mk("safe/open2", 0o777)
+	safe := mk("safe", 0o755)
+	group := mk("group", 0o775)
+	sticky := mk("sticky", 0o777|fs.ModeSticky)
+	items := []Item{
+		{Dst: open1, IsDir: true},
+		{Dst: open1 + "/a.php"},
+		{Dst: open1 + "/b.php"},
+		{Dst: safe + "/c.php"},
+		{Dst: group + "/d.php"},
+		{Dst: sticky + "/e.php"},
+		{Dst: open2 + "/f.php"},
+		{Dst: safe + "/missing-new-sub/g.php"},
+	}
+	got, err := c.UnsafeDestinations(t.Context(), items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{open1, open2}
+	if !slices.Equal(got, want) {
+		t.Fatalf("UnsafeDestinations = %v, want %v", got, want)
 	}
 }
 

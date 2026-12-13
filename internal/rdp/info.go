@@ -45,7 +45,7 @@ func clientInfo(cfg Config, local net.Addr, protocol uint32, password []uint16, 
 	}
 	const infoFlags = 0x00000001 | 0x00000002 | 0x00000010 | 0x00000020 | 0x00000040 | 0x00000100 | 0x00010000 | 0x00020000 | 0x00080000
 	flags := uint32(infoFlags) // Mouse, no Ctrl+Alt+Del screen, Unicode, maximized shell (which xrdp requires), logon notifications, Windows keys, logon errors, wheel, no audio playback.
-	if protocol == protocolTLS && len(password) > 0 && len(arc) == 0 {
+	if (protocol == protocolTLS || protocol == protocolRDP) && len(password) > 0 && len(arc) == 0 {
 		flags |= 0x0008 // INFO_AUTOLOGON
 	} else {
 		password = nil // CredSSP carries its own credentials.
@@ -92,14 +92,13 @@ type arcCookie struct {
 	random [16]byte
 }
 
-func (c arcCookie) clientPacket() []byte {
+func (c arcCookie) clientPacket(clientRandom [32]byte) []byte {
 	p := make([]byte, 12, arcPacketSize)
 	le := binary.LittleEndian
 	le.PutUint32(p, arcPacketSize)
 	le.PutUint32(p[4:], 1)
 	le.PutUint32(p[8:], c.id)
 	m := hmac.New(md5.New, c.random[:])
-	var clientRandom [32]byte // Enhanced RDP Security sends no client random.
 	_, _ = m.Write(clientRandom[:])
 	return m.Sum(p)
 }

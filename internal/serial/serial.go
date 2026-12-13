@@ -10,6 +10,7 @@ import (
 	"io"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -39,11 +40,22 @@ const (
 // DefaultBaud is the baud rate of a Config that names none.
 const DefaultBaud = 115200
 
-// maxBaud bounds the baud rates Validate accepts.
-const maxBaud = 20_000_000
+// MaxBaud bounds the baud rates Validate accepts.
+const MaxBaud = 20_000_000
 
-// Bauds are the baud rates offered as choices; any positive rate is allowed.
-var Bauds = []int{300, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600}
+// Bauds are the baud rates offered as choices; any rate from 1 to MaxBaud
+// is allowed.
+var Bauds = []int{300, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600, 1000000, 1500000, 2000000}
+
+// ParseBaud reads a typed baud rate: a whole number from 1 to MaxBaud,
+// surrounding blanks ignored. Its error wraps ErrInvalidConfig.
+func ParseBaud(s string) (int, error) {
+	b, err := strconv.Atoi(strings.TrimSpace(s))
+	if err != nil || b < 1 || b > MaxBaud {
+		return 0, fmt.Errorf("%w: baud rate %q", ErrInvalidConfig, s)
+	}
+	return b, nil
+}
 
 var parityLetters = map[Parity]byte{ParityNone: 'N', ParityOdd: 'O', ParityEven: 'E', ParityMark: 'M', ParitySpace: 'S'}
 
@@ -92,7 +104,7 @@ func (c Config) Validate() error {
 	switch {
 	case c.Device == "":
 		problem = "no device"
-	case c.Baud <= 0 || c.Baud > maxBaud:
+	case c.Baud <= 0 || c.Baud > MaxBaud:
 		problem = fmt.Sprintf("baud rate %d", c.Baud)
 	case c.DataBits < 5 || c.DataBits > 8:
 		problem = fmt.Sprintf("%d data bits", c.DataBits)

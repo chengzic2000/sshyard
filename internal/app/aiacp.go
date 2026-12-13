@@ -387,7 +387,7 @@ func (a *App) onACPUpdate(c *conn, u acp.Update) {
 			return
 		}
 		v := u.Tool
-		card := agent.ToolCard{ID: v.ID, Name: v.Title, Category: v.Kind, Phase: "open", Exit: -1, Where: string(policy.Remote)}
+		card := agent.ToolCard{ID: v.ID, Name: v.Title, Category: v.Kind, Command: v.Command, Dir: v.Dir, Output: v.Output, Phase: "open", Exit: -1, Where: string(policy.Remote)}
 		if v.Local() {
 			card.Where = string(policy.Local)
 		}
@@ -403,7 +403,7 @@ func (a *App) onACPUpdate(c *conn, u acp.Update) {
 			card.Path = v.Paths[0]
 		}
 		card.Diff = v.Diff
-		// Tool updates omit unchanged fields; keep the initial title/path/diff
+		// Tool updates omit unchanged fields; keep the earlier execution details.
 		for _, item := range c.ai.items[c.ai.turnStart:] {
 			if item.kind == "tool" && item.tool.ID == card.ID {
 				if card.Name == "" {
@@ -411,6 +411,18 @@ func (a *App) onACPUpdate(c *conn, u acp.Update) {
 				}
 				if card.Path == "" {
 					card.Path = item.tool.Path
+				}
+				if card.Command == "" {
+					card.Command = item.tool.Command
+				}
+				if card.Dir == "" {
+					card.Dir = item.tool.Dir
+				}
+				if card.Output == "" {
+					card.Output = item.tool.Output
+				}
+				if v.Status == "" {
+					card.Phase, card.Exit = item.tool.Phase, item.tool.Exit
 				}
 				if card.Diff == "" {
 					card.Diff = item.tool.Diff

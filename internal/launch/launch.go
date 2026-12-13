@@ -1,5 +1,5 @@
-// Package launch reads the folder a command line asks a local terminal
-// to open in.
+// Package launch reads command lines for local terminals and temporary SSH
+// connections.
 package launch
 
 import (

@@ -2,7 +2,9 @@ package session
 
 import (
 	"context"
+	"errors"
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -70,18 +72,18 @@ func (s *Session) connectLocal() error {
 }
 
 // serveLocal waits for the local shell to end, which is never a lost
-// connection: it is not reconnected by itself.
-func (s *Session) serveLocal(ctx context.Context, p localPTY) error {
+// connection: it is not reconnected by itself. It returns the code the
+// shell exited with, when it is known.
+func (s *Session) serveLocal(ctx context.Context, p localPTY) (exitStatus, error) {
 	s.mu.Lock()
 	out := s.streamOut
 	s.mu.Unlock()
-	waited := make(chan struct{})
-	go func() {
-		p.Wait()
-		close(waited)
-	}()
+	waited := make(chan error, 1)
+	go func() { waited <- p.Wait() }()
+	var exit exitStatus
 	select {
-	case <-waited:
+	case err := <-waited:
+		exit = localExit(err)
 	case <-ctx.Done():
 	}
 	s.endTakeover()
@@ -91,5 +93,29 @@ func (s *Session) serveLocal(ctx context.Context, p localPTY) error {
 	s.mu.Lock()
 	s.stream, s.streamOut, s.stdin = nil, nil, nil
 	s.mu.Unlock()
-	return nil
+	return exit, nil
+}
+
+// localExitError is a local shell that exited with a code other than 0.
+type localExitError struct{ code int }
+
+func (e *localExitError) Error() string {
+	return "session: the shell exited with code " + strconv.Itoa(e.code)
+}
+
+// localExit is the code a local shell's Wait says it exited with: 0 for
+// nil, else the code of a localExitError or of the process (waitCode),
+// unknown for any other error.
+func localExit(err error) exitStatus {
+	if err == nil {
+		return exitStatus{0, true}
+	}
+	var le *localExitError
+	if errors.As(err, &le) {
+		return exitStatus{le.code, true}
+	}
+	if code, ok := waitCode(err); ok {
+		return exitStatus{code, true}
+	}
+	return exitStatus{}
 }

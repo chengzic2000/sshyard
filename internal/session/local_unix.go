@@ -3,11 +3,13 @@
 package session
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/creack/pty"
@@ -85,6 +87,20 @@ func (p *unixPTY) Resize(cols, rows int) error {
 func (p *unixPTY) Wait() error {
 	<-p.done
 	return p.err
+}
+
+// waitCode is the code of the shell's process that Wait's error reports:
+// its exit code, or 128 plus the number of the signal that ended it, as a
+// shell reports one.
+func waitCode(err error) (int, bool) {
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) {
+		return 0, false
+	}
+	if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+		return 128 + int(ws.Signal()), true
+	}
+	return ee.ExitCode(), true
 }
 
 // Close hangs the terminal up, which ends the shell; one that is still

@@ -28,8 +28,20 @@ func (a *App) newReviewer(c *conn) policy.Reviewer {
 	if s.AIReviewKind == settings.AIReviewChat {
 		return aiReviewer{ask: a.reviewAsk(c)}
 	}
-	client, err := a.reviewClient()
-	return decisionReviewer{client: client, err: err, kind: s.AIReviewKind, threshold: settings.ReviewThreshold(s.AIReviewStrictness)}
+	client, prov, err := a.reviewClient()
+	return decisionReviewer{
+		client:    client,
+		err:       err,
+		kind:      s.AIReviewKind,
+		threshold: settings.ReviewThreshold(s.AIReviewStrictness),
+		onErr: func(e error) {
+			model := ""
+			if prov != nil {
+				model = prov.Model
+			}
+			a.logAIFailure("review", prov, model, e)
+		},
+	}
 }
 
 // reviewModel is the model the review asks: the one chosen, else the
@@ -51,19 +63,20 @@ func reviewModel(s settings.Settings, p *settings.AIProvider) string {
 }
 
 // reviewClient is the client of the review provider, asking the review model.
-func (a *App) reviewClient() (*llm.Client, error) {
+func (a *App) reviewClient() (*llm.Client, *settings.AIProvider, error) {
 	p := a.providerByID(a.settings.AIReviewProvider)
 	if p != nil {
 		q := *p
 		q.Model = reviewModel(a.settings, p)
 		p = &q
 	}
-	return a.providerClient(p)
+	cl, err := a.providerClient(p)
+	return cl, p, err
 }
 
 // reviewAsk asks the chat review model about one action.
 func (a *App) reviewAsk(c *conn) func(context.Context, string) (string, error) {
-	client, clientErr := a.reviewClient()
+	client, prov, clientErr := a.reviewClient()
 	return func(ctx context.Context, prompt string) (string, error) {
 		if clientErr != nil {
 			return "", clientErr
@@ -75,6 +88,11 @@ func (a *App) reviewAsk(c *conn) func(context.Context, string) (string, error) {
 			},
 		}, nil)
 		if err != nil {
+			model := ""
+			if prov != nil {
+				model = prov.Model
+			}
+			a.logAIFailure("review", prov, model, err)
 			return "", err
 		}
 		return msg.Content, nil
@@ -136,6 +154,7 @@ type decisionReviewer struct {
 	err       error
 	kind      string
 	threshold float64
+	onErr     func(error)
 }
 
 func (r decisionReviewer) Review(ctx context.Context, in policy.ReviewInput) (bool, string, error) {
@@ -144,6 +163,9 @@ func (r decisionReviewer) Review(ctx context.Context, in policy.ReviewInput) (bo
 	}
 	ans, err := r.client.Decide(ctx, policy.BuildReviewPrompt(in), reviewQuestions)
 	if err != nil {
+		if r.onErr != nil {
+			r.onErr(err)
+		}
 		return false, reviewErrorNote(err), err
 	}
 	safe, risk := ans["safe"], ans["risk"]

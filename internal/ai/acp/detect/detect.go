@@ -307,6 +307,7 @@ func (s *scanner) exec(ctx context.Context, bin string, args []string) string {
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...)
+	hideWindow(cmd)
 	cmd.Env = acp.FilterEnv(os.Environ(), map[string]string{"PATH": s.path, "NO_COLOR": "1"})
 	cmd.Dir = os.TempDir()
 	cmd.WaitDelay = time.Second

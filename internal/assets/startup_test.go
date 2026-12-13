@@ -78,3 +78,32 @@ func TestPreConnectNormalize(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+// TestConnectTimeoutNormalize: an SSH or Telnet host keeps its connect
+// timeout, bounded; a serial or remote desktop host has none.
+func TestConnectTimeoutNormalize(t *testing.T) {
+	h := Host{Name: "web", Address: "10.0.0.1", User: "root", ConnectTimeout: 9999}
+	h.Normalize()
+	if h.ConnectTimeout != ConnectMaxTimeout {
+		t.Fatalf("ssh %d", h.ConnectTimeout)
+	}
+	h = Host{Name: "web", Address: "10.0.0.1", User: "root", ConnectTimeout: -5}
+	h.Normalize()
+	if h.ConnectTimeout != 0 {
+		t.Fatalf("negative %d", h.ConnectTimeout)
+	}
+	h = Host{Name: "sw", Protocol: ProtoTelnet, Address: "10.0.0.1", ConnectTimeout: 40}
+	h.Normalize()
+	if h.ConnectTimeout != 40 {
+		t.Fatalf("telnet %d", h.ConnectTimeout)
+	}
+	for _, h := range []Host{
+		{Name: "con", Protocol: ProtoSerial, Serial: &SerialLine{Device: "/dev/ttyUSB0"}, ConnectTimeout: 40},
+		{Name: "desk", Protocol: ProtoRDP, Address: "10.0.0.1", ConnectTimeout: 40},
+	} {
+		h.Normalize()
+		if h.ConnectTimeout != 0 {
+			t.Fatalf("%s kept %d", h.Protocol, h.ConnectTimeout)
+		}
+	}
+}

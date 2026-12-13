@@ -16,6 +16,10 @@ func TestListAndWriteCancellationPreserveSharedSession(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			fake := &sshtest.FakeFS{Dirs: map[string][]sshtest.FakeEntry{"/": {{Name: "file"}}}, Files: map[string][]byte{"/file": []byte("old")}}
 			c := connectFake(t, fake)
+			if _, _, err := c.ReadFileContext(t.Context(), "/file", DefaultReadLimit); err != nil {
+				t.Fatal(err)
+			}
+			waitIdle(t, c, 1)
 			fake.Stop()
 			t.Cleanup(fake.Resume)
 			ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)

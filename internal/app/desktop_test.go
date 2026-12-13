@@ -89,6 +89,13 @@ func TestRDPFormRoundTrip(t *testing.T) {
 	if out.RDP == nil || *out.RDP != *in.RDP {
 		t.Fatalf("options %+v, want %+v", out.RDP, in.RDP)
 	}
+	std := assets.Host{RDP: &assets.RDPOptions{Security: "rdp"}}
+	var sf hostForm
+	sf.loadRDP(&std)
+	out = assets.Host{Protocol: assets.ProtoRDP}
+	if !sf.applyRDP(&out) || out.RDP == nil || out.RDP.Security != "rdp" {
+		t.Fatalf("standard RDP options %+v", out.RDP)
+	}
 	var fit hostForm
 	fit.loadRDP(&assets.Host{})
 	out = assets.Host{Protocol: assets.ProtoRDP}
@@ -236,5 +243,30 @@ func TestDesktopKeyCode(t *testing.T) {
 	}
 	if got := keyCode(ui.InputEvent{Key: ui.KeyA}); got != 0 {
 		t.Fatalf("a letter with no physical key gave %v, want none (its text goes as text)", got)
+	}
+}
+
+// TestDesktopErrTextSecurityReasons: security negotiation and license
+// failures report their own causes rather than being masked as unreadable data.
+func TestDesktopErrTextSecurityReasons(t *testing.T) {
+	a, _ := newTestApp(t)
+	m := locales.In("en")
+	h := assets.Host{Protocol: assets.ProtoRDP, Address: "192.0.2.10"}
+	for _, tc := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"standard rdp only", &rdp.Error{Kind: rdp.KindSecurity, Reason: rdp.ReasonStandardRDPOnly}, m.RdpStandardRequired()},
+		{"nla required", &rdp.Error{Kind: rdp.KindSecurity, Reason: rdp.ReasonNLARequired}, m.RdpNlaRequired()},
+		{"server no cert", &rdp.Error{Kind: rdp.KindSecurity, Reason: rdp.ReasonServerNoCert}, m.RdpServerNoCert()},
+		{"security none", &rdp.Error{Kind: rdp.KindSecurity}, m.RdpSecurityFailed()},
+		{"security protocol", &rdp.Error{Kind: rdp.KindSecurity, Reason: rdp.ReasonProtocol}, m.RdpSecurityFailed()},
+		{"license protocol", &rdp.Error{Kind: rdp.KindLicense, Reason: rdp.ReasonProtocol}, m.RdpLicenseFailed()},
+		{"server protocol", &rdp.Error{Kind: rdp.KindServer, Reason: rdp.ReasonProtocol}, m.RdpProtocolError()},
+	} {
+		if got := a.desktopErrText(m, h, tc.err); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
 	}
 }

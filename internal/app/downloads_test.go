@@ -121,3 +121,39 @@ func TestDownloadPickersUseDefaultDir(t *testing.T) {
 		t.Fatal("terminal download picker did not return")
 	}
 }
+
+func TestTermXferDownloadsDir(t *testing.T) {
+	home, globalDir, termDir := t.TempDir(), t.TempDir(), t.TempDir()
+	missing := filepath.Join(home, "missing")
+	a := &App{winState: testWin(), p: Platform{HomeDir: home}}
+	a.settings.DownloadDir = globalDir
+	if got := a.termXferDownloadsDir(); got != globalDir {
+		t.Fatalf("unset terminal dir = %q, want %q", got, globalDir)
+	}
+	a.settings.TerminalTransfer.DownloadDir = termDir
+	if got := a.termXferDownloadsDir(); got != termDir {
+		t.Fatalf("configured terminal dir = %q, want %q", got, termDir)
+	}
+	a.settings.TerminalTransfer.DownloadDir = missing
+	if got := a.termXferDownloadsDir(); got != globalDir {
+		t.Fatalf("missing terminal dir = %q, want fallback %q", got, globalDir)
+	}
+
+	starts := make(chan string, 1)
+	a.p.PickFolder = func(_, start string) (string, error) {
+		starts <- start
+		return termDir, nil
+	}
+	a.settings.TerminalTransfer.DownloadDir = termDir
+	ask := &xferAsk{mode: xferDownload, open: true, picking: make(chan struct{}), reply: make(chan xferReply, 1)}
+	a.xfer.ask = ask
+	a.pickXfer(ask, locales.In("en"), true)
+	select {
+	case got := <-starts:
+		if got != termDir {
+			t.Fatalf("picker started in %q, want %q", got, termDir)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("picker did not open")
+	}
+}

@@ -337,6 +337,9 @@ func TestCutSwapRecovers(t *testing.T) {
 		was, _ = c.Version(file)
 	})
 	t.Run("next save", func(t *testing.T) {
+		// Read long ago, as an editor does: the backup is dated now.
+		os.Chtimes(file, long, long)
+		_, was, _ = c.ReadFile(file)
 		cut()
 		// The next save puts the old file back, sees it unchanged, saves.
 		if _, err := c.WriteFile(file, []byte("new"), was); err != nil {
@@ -344,6 +347,20 @@ func TestCutSwapRecovers(t *testing.T) {
 		}
 		if read(t, file) != "new" || len(leftovers(root)) != 0 {
 			t.Fatalf("%q, left %v", read(t, file), leftovers(root))
+		}
+	})
+	t.Run("next save after an edit", func(t *testing.T) {
+		os.WriteFile(file, []byte("old"), 0o640)
+		os.Chtimes(file, long, long)
+		_, was, _ = c.ReadFile(file)
+		cut()
+		// Edited while aside, same size: the content tells.
+		os.WriteFile(filepath.Join(root, bk), []byte("odd"), 0o640)
+		if _, err := c.WriteFile(file, []byte("new"), was); !errors.Is(err, ErrChanged) {
+			t.Fatalf("saved over the edit: %v", err)
+		}
+		if read(t, file) != "odd" {
+			t.Fatalf("file %q", read(t, file))
 		}
 	})
 }

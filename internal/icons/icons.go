@@ -151,7 +151,9 @@ var (
 	TelnetHost   = load("terminal-line")
 	SerialHost   = load("usb-line")
 	// RDPHost is a remote desktop (RDP) host; Desktop its pane.
-	RDPHost   = load("computer-line")
+	RDPHost = load("computer-line")
+	// ADBHost is an Android device reached with ADB.
+	ADBHost   = load("android-line")
 	Desktop   = load("computer-line")
 	DesktopOn = load("computer-fill")
 	// SendKeys sends a key combination the local system keeps, such as Ctrl+Alt+Del.
@@ -226,6 +228,9 @@ var (
 	ModeFull   = load("lock-unlock-line")
 )
 
+// ContainerFiles browses the files inside a Docker container.
+var ContainerFiles = Folder
+
 // Cloud backup: the section, backing up to a place, restoring from it,
 // and the kinds of place.
 var (
@@ -236,6 +241,12 @@ var (
 	BackupS3      = load("database-2-line")
 	BackupGist    = GitHub
 	BackupFolder  = MoveTo
+)
+
+// Local drive kinds on Windows.
+var (
+	RemovableDrive = SerialHost
+	NetworkDrive   = Cloud
 )
 
 // HostIcon is an icon a host can be given, by the key it is saved under.

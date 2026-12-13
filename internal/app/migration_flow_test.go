@@ -28,7 +28,7 @@ func TestMigrationNativeFileFlow(t *testing.T) {
 	if err := os.WriteFile(path, []byte("Name,Hostname,Protocol,Port,Username\nserver,host.example,SSH2,22,root\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	a.p.PickFiles = func(string) ([]string, error) { return []string{path}, nil }
+	a.p.PickFiles = func(string, ...string) ([]string, error) { return []string{path}, nil }
 	m := locales.In("en")
 	a.openSettings(prefAppearance)
 	tt.Frame()
@@ -120,11 +120,11 @@ func TestMigrationServerBoxPlainFileFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	var pickerTitle string
-	a.p.PickFile = func(title string) (string, error) {
+	a.p.PickFile = func(title string, _ ...string) (string, error) {
 		pickerTitle = title
 		return plainPath, nil
 	}
-	a.p.PickFiles = func(string) ([]string, error) {
+	a.p.PickFiles = func(string, ...string) ([]string, error) {
 		t.Fatal("ServerBox used multi-file picker")
 		return nil, nil
 	}
@@ -155,7 +155,7 @@ func TestMigrationServerBoxPlainFileFlow(t *testing.T) {
 	a.closeMigration()
 
 	// Picker errors surface as read errors without opening password mode.
-	a.p.PickFile = func(string) (string, error) { return "", errors.New("picker failed") }
+	a.p.PickFile = func(string, ...string) (string, error) { return "", errors.New("picker failed") }
 	a.readMigration(m, migration.ServerBox, false)
 	waitFor(t, tt, "ServerBox picker error", func() bool { return a.migration != nil && !a.migration.reading })
 	if a.migration.needsPassword || a.migration.err != m.MigrationReadError() {
@@ -183,7 +183,7 @@ func TestMigrationServerBoxPlainFileFlow(t *testing.T) {
 	if err := os.WriteFile(syncPath, syncBuf.Bytes(), 0600); err != nil {
 		t.Fatal(err)
 	}
-	a.p.PickFile = func(string) (string, error) { return syncPath, nil }
+	a.p.PickFile = func(string, ...string) (string, error) { return syncPath, nil }
 	a.readMigration(m, migration.ServerBox, false)
 	waitFor(t, tt, "ServerBox sync error", func() bool { return a.migration != nil && !a.migration.reading })
 	if a.migration.needsPassword || a.migration.err != m.MigrationSyncBackup() {
@@ -197,7 +197,7 @@ func TestMigrationServerBoxPlainFileFlow(t *testing.T) {
 	if err := os.WriteFile(kdfPath, base64.StdEncoding.AppendEncode(nil, lkflHeader), 0600); err != nil {
 		t.Fatal(err)
 	}
-	a.p.PickFile = func(string) (string, error) { return kdfPath, nil }
+	a.p.PickFile = func(string, ...string) (string, error) { return kdfPath, nil }
 	a.readMigration(m, migration.ServerBox, false)
 	waitFor(t, tt, "ServerBox KDF limit error", func() bool { return a.migration != nil && !a.migration.reading })
 	if a.migration.needsPassword || a.migration.err != m.MigrationKDFLimit() {
@@ -223,7 +223,7 @@ func TestMigrationServerBoxPasswordFlow(t *testing.T) {
 	}
 	clear(plain)
 
-	a.p.PickFile = func(string) (string, error) { return encPath, nil }
+	a.p.PickFile = func(string, ...string) (string, error) { return encPath, nil }
 	m := locales.In("en")
 	a.readMigration(m, migration.ServerBox, false)
 	waitFor(t, tt, "ServerBox password prompt", func() bool {
@@ -281,7 +281,7 @@ func TestMigrationServerBoxPasswordFlow(t *testing.T) {
 	if err := os.WriteFile(corruptPath, encryptServerBoxAge(t, verbatimPassword, []byte("{bad-json")), 0600); err != nil {
 		t.Fatal(err)
 	}
-	a.p.PickFile = func(string) (string, error) { return corruptPath, nil }
+	a.p.PickFile = func(string, ...string) (string, error) { return corruptPath, nil }
 	a.readMigration(m, migration.ServerBox, false)
 	waitFor(t, tt, "corrupt backup password prompt", func() bool {
 		return a.migration != nil && !a.migration.reading && a.migration.needsPassword
@@ -332,7 +332,7 @@ func TestMigrationServerBoxCancelDiscardsLateRead(t *testing.T) {
 	}
 
 	// Native picker cancellation closes the sheet without calling migrationRead.
-	a.p.PickFile = func(string) (string, error) { return "", nil }
+	a.p.PickFile = func(string, ...string) (string, error) { return "", nil }
 	a.readMigration(m, migration.ServerBox, false)
 	pumpServerBoxRead(t, a, pump)
 	if a.migration != nil || a.migrationOpen || a.serverBoxReading.Load() || readCalls.Load() != 0 {
@@ -343,7 +343,7 @@ func TestMigrationServerBoxCancelDiscardsLateRead(t *testing.T) {
 	pickEntered := make(chan struct{})
 	pickRelease := make(chan struct{})
 	var pickCalls atomic.Int32
-	a.p.PickFile = func(string) (string, error) {
+	a.p.PickFile = func(string, ...string) (string, error) {
 		if pickCalls.Add(1) == 1 {
 			close(pickEntered)
 			<-pickRelease
@@ -376,7 +376,7 @@ func TestMigrationServerBoxCancelDiscardsLateRead(t *testing.T) {
 	readRelease := make(chan struct{})
 	latePassword := []byte("late-password")
 	lateKey := []byte("late-private-key")
-	a.p.PickFile = func(string) (string, error) { return "/tmp/serverbox.age", nil }
+	a.p.PickFile = func(string, ...string) (string, error) { return "/tmp/serverbox.age", nil }
 	migrationRead = func(source migration.Source, paths []string, opts migration.Options) (migration.Result, error) {
 		cur := activeReads.Add(1)
 		for {
@@ -532,7 +532,7 @@ func TestMigrationServerBoxKeyPathHintAndRelocation(t *testing.T) {
 	}
 
 	m := locales.In("en")
-	a.p.PickFile = func(string) (string, error) { return encPath, nil }
+	a.p.PickFile = func(string, ...string) (string, error) { return encPath, nil }
 	a.readMigration(m, migration.ServerBox, false)
 	waitFor(t, tt, "ServerBox relocation password prompt", func() bool {
 		return a.migration != nil && !a.migration.reading && a.migration.needsPassword
@@ -580,7 +580,7 @@ func TestMigrationServerBoxKeyPathHintAndRelocation(t *testing.T) {
 
 	// Re-open preview cleanly (new TestApp store) to verify relocation and shared-slice lifecycle.
 	a2, tt2 := newTestApp(t)
-	a2.p.PickFile = func(string) (string, error) { return encPath, nil }
+	a2.p.PickFile = func(string, ...string) (string, error) { return encPath, nil }
 	a2.readMigration(m, migration.ServerBox, false)
 	waitFor(t, tt2, "second password prompt", func() bool {
 		return a2.migration != nil && !a2.migration.reading && a2.migration.needsPassword
@@ -601,14 +601,14 @@ func TestMigrationServerBoxKeyPathHintAndRelocation(t *testing.T) {
 	rSharedA.pass = "typed-pass"
 
 	// Cancel and error preserve the row as-is.
-	a2.p.PickFile = func(string) (string, error) { return "", nil }
+	a2.p.PickFile = func(string, ...string) (string, error) { return "", nil }
 	a2.pickMigrationKey(m, f2, func(path string) { f2.relocateRowKey(rSharedA, path) })
 	tt2.Frame()
 	if rSharedA.entry.KeyPath != "" || !bytes.Equal(rSharedA.entry.PrivateKey, origShared) || rSharedA.entry.ManagedKeyID != "k1" || rSharedA.pass != "typed-pass" || string(rSharedA.entry.Passphrase) != "old-passphrase" {
 		t.Fatal("cancelled relocation altered row state")
 	}
 
-	a2.p.PickFile = func(string) (string, error) { return "", errors.New("dialog failed") }
+	a2.p.PickFile = func(string, ...string) (string, error) { return "", errors.New("dialog failed") }
 	a2.pickMigrationKey(m, f2, func(path string) { f2.relocateRowKey(rMissing, path) })
 	waitFor(t, tt2, "relocation error", func() bool { return f2.err == m.MigrationKeyError() })
 	if !rMissing.hasMissingCredential() || rMissing.entry.KeyPath != "" {
@@ -617,7 +617,7 @@ func TestMigrationServerBoxKeyPathHintAndRelocation(t *testing.T) {
 
 	// Relocating hint row clears KeyPathHint while preserving Jumps and other diagnostics.
 	localHintKey := filepath.Join(t.TempDir(), "local_hint")
-	a2.p.PickFile = func(string) (string, error) { return localHintKey, nil }
+	a2.p.PickFile = func(string, ...string) (string, error) { return localHintKey, nil }
 	a2.pickMigrationKey(m, f2, func(path string) {
 		if f2.err == m.MigrationKeyError() {
 			f2.err = ""
@@ -631,7 +631,7 @@ func TestMigrationServerBoxKeyPathHintAndRelocation(t *testing.T) {
 
 	// Relocating missing-credential row removes only missing-credential and preserves Jumps.
 	localMissingKey := filepath.Join(t.TempDir(), "local_missing")
-	a2.p.PickFile = func(string) (string, error) { return localMissingKey, nil }
+	a2.p.PickFile = func(string, ...string) (string, error) { return localMissingKey, nil }
 	a2.pickMigrationKey(m, f2, func(path string) { f2.relocateRowKey(rMissing, path) })
 	waitFor(t, tt2, "missing relocated", func() bool { return rMissing.entry.KeyPath == localMissingKey })
 	if rMissing.hasMissingCredential() || len(rMissing.entry.Jumps) != 1 {
@@ -640,7 +640,7 @@ func TestMigrationServerBoxKeyPathHintAndRelocation(t *testing.T) {
 
 	// Relocating one row sharing a source key detaches its slice without clearing bytes for the sibling row.
 	localSharedA := filepath.Join(t.TempDir(), "local_shared_a")
-	a2.p.PickFile = func(string) (string, error) { return localSharedA, nil }
+	a2.p.PickFile = func(string, ...string) (string, error) { return localSharedA, nil }
 	a2.pickMigrationKey(m, f2, func(path string) { f2.relocateRowKey(rSharedA, path) })
 	waitFor(t, tt2, "shared-a relocated", func() bool { return rSharedA.entry.KeyPath == localSharedA })
 	if rSharedA.entry.PrivateKey != nil || rSharedA.entry.ManagedKeyID != "" || rSharedA.entry.KeyName != "" || rSharedA.entry.KeyPathHint != "" || rSharedA.pass != "" || rSharedA.entry.Passphrase != nil {
@@ -658,7 +658,7 @@ func TestMigrationServerBoxKeyPathHintAndRelocation(t *testing.T) {
 
 	// Relocating the sibling row too detaches the last reference, and destroying the draft zeroes the shared bytes.
 	localSharedB := filepath.Join(t.TempDir(), "local_shared_b")
-	a2.p.PickFile = func(string) (string, error) { return localSharedB, nil }
+	a2.p.PickFile = func(string, ...string) (string, error) { return localSharedB, nil }
 	a2.pickMigrationKey(m, f2, func(path string) { f2.relocateRowKey(rSharedB, path) })
 	waitFor(t, tt2, "shared-b relocated", func() bool { return rSharedB.entry.KeyPath == localSharedB })
 	if !bytes.Equal(sharedSlice, origShared) {

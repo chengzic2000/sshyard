@@ -74,7 +74,7 @@ func TestHandshakeGCC(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		settings, err := parseServerGCC(gcc, 1, 1)
+		settings, err := parseServerGCC(gcc, protocolTLS, 1, 1)
 		if err != nil || settings.skipJoin != skip || settings.globalID != 1003 || len(settings.ids) != 1 || settings.ids[0] != 1004 {
 			t.Fatalf("GCC response = %+v, %v", settings, err)
 		}
@@ -172,7 +172,7 @@ func FuzzMCSGCC(f *testing.F) {
 	f.Fuzz(func(t *testing.T, data []byte) {
 		p, err := mcsConnectResponse(data)
 		if err == nil {
-			_, _ = parseServerGCC(p, 0xb, 2)
+			_, _ = parseServerGCC(p, protocolHybridEx, 0xb, 2)
 		}
 	})
 }

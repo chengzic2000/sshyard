@@ -80,7 +80,7 @@ func TestLostConnectionDrainsOutputBeforeNextStream(t *testing.T) {
 		}
 	}
 	done := make(chan error, 1)
-	go func() { done <- s.serve(context.Background()) }()
+	go func() { _, err := s.serve(context.Background()); done <- err }()
 	close(start)
 	<-tail
 	srv.Drop()

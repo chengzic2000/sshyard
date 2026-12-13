@@ -55,3 +55,7 @@ func StartupLines(text string) []string {
 // PreConnectMaxTimeout is the longest, in seconds, a pre-connect command
 // may be given to run.
 const PreConnectMaxTimeout = 600
+
+// ConnectMaxTimeout is the longest, in seconds, a host's dial and
+// handshake may be given (Host.ConnectTimeout).
+const ConnectMaxTimeout = 600

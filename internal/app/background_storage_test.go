@@ -273,7 +273,7 @@ func TestBackgroundPickerCancelKeepsLoadError(t *testing.T) {
 	a.ensureBackground()
 	waitFor(t, tt, "background load failure", func() bool { return !a.background.busy && a.background.err != nil })
 	old, oldErr, oldBMP := a.settings.Background, a.background.err, a.background.bmp
-	a.p.PickFile = func(string) (string, error) { return "", nil }
+	a.p.PickFile = func(string, ...string) (string, error) { return "", nil }
 	a.pickBackground(locales.In("en"))
 	if a.background.err != oldErr {
 		t.Fatal("opening picker cleared the previous load error")

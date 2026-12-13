@@ -55,6 +55,8 @@ func hostIcon(h assets.Host) (*icons.Icon, string) {
 		return icons.SerialHost, ""
 	case assets.ProtoRDP:
 		return icons.RDPHost, ""
+	case assets.ProtoADB:
+		return icons.ADBHost, ""
 	}
 	f := fnv.New32a()
 	f.Write([]byte(lookSeed(h)))
@@ -180,7 +182,7 @@ func (a *App) lookFields(c *ui.Context, m locales.Messages, tok theme.Tokens, ic
 			}
 		})
 		ui.Row(c).Gap(8).AlignItems(ui.Center).FillWidth().Children(func() {
-			in := formTextInput(c.Key("f:emoji"), emoji).Placeholder(m.EmojiPlaceholder()).Label(m.HostEmoji()).Width(200)
+			in := formTextInput(c.Key("f:emoji"), emoji).Placeholder(m.EmojiPlaceholder()).Label(m.HostEmoji()).Width(200).MinWidth(120)
 			if in.Changed() {
 				*icon = assets.IconText(*emoji)
 			}
@@ -189,21 +191,25 @@ func (a *App) lookFields(c *ui.Context, m locales.Messages, tok theme.Tokens, ic
 				*icon, *emoji = "", ""
 			}
 		})
-		ui.Row(c.Key("f:colors")).Gap(6).AlignItems(ui.Center).FillWidth().Children(func() {
-			names := colorNames(m)
-			for i, key := range theme.TintNames {
-				on := *color == key
-				sw := ui.ButtonBase(c.Key("f:color:"+key)).Label(names[i]).Tooltip(names[i]).Size(22, 22).Radius(theme.Capsule).
-					Background(tok.TintAt(i)).Cursor(ui.CursorPointer).Checked(on)
-				if on {
-					sw.Border(2, tok.Text.Alpha(0.75))
-				} else if sw.Hovered() {
-					sw.Border(2, tok.Text.Alpha(0.25))
+		// The swatches stay on one line; the pill drops below them, still at
+		// the right, when a longer name does not fit beside them.
+		ui.Row(c.Key("f:colors")).Wrap().Gap(8).Justify(ui.End).AlignItems(ui.Center).FillWidth().Children(func() {
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
+				names := colorNames(m)
+				for i, key := range theme.TintNames {
+					on := *color == key
+					sw := ui.ButtonBase(c.Key("f:color:"+key)).Label(names[i]).Tooltip(names[i]).Size(22, 22).Radius(theme.Capsule).
+						Background(tok.TintAt(i)).Cursor(ui.CursorPointer).Checked(on)
+					if on {
+						sw.Border(2, tok.Text.Alpha(0.75))
+					} else if sw.Hovered() {
+						sw.Border(2, tok.Text.Alpha(0.25))
+					}
+					if sw.Clicked() {
+						*color = key
+					}
 				}
-				if sw.Clicked() {
-					*color = key
-				}
-			}
+			})
 			ui.Spacer(c)
 			if pill(c, autoColor, *color == "", false, false) {
 				*color = ""

@@ -40,6 +40,33 @@ func TestNormalize(t *testing.T) {
 	}
 }
 
+func TestUploadFilterSettings(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "settings.json")
+	check := func(wantSystem, wantGitignore bool) {
+		t.Helper()
+		s, err := Load(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Normalize()
+		if opts := s.UploadFilterOptions(); opts.IgnoreSystemFiles != wantSystem || opts.UseGitignore != wantGitignore {
+			t.Fatalf("options = %+v, want system=%t gitignore=%t", opts, wantSystem, wantGitignore)
+		}
+	}
+	check(true, false)
+	if err := os.WriteFile(p, []byte("{\"transferConcurrency\":2}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	check(true, false)
+
+	s := Default()
+	s.UploadSystemFiles, s.UseGitignore = true, true
+	if err := Save(p, s); err != nil {
+		t.Fatal(err)
+	}
+	check(false, true)
+}
+
 func TestExternalEditorSettingsDefaults(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "settings.json")
 	if err := os.WriteFile(p, []byte(`{"theme":"dark"}`), 0o600); err != nil {
@@ -99,6 +126,49 @@ func TestExternalEditorSettingsRoundTrip(t *testing.T) {
 	}
 	if mode, ok := got.UploadMode(); mode != 0 || !ok {
 		t.Fatalf("explicit zero upload mode = %03o, %v", mode, ok)
+	}
+}
+
+func TestUnsafeUploadDirPolicy(t *testing.T) {
+	if got := (Settings{}).EffectiveUnsafeUploadDir(); got != UnsafeUploadAsk {
+		t.Fatalf("zero settings effective policy = %q, want %q", got, UnsafeUploadAsk)
+	}
+	if got := Default().UnsafeUploadDir; got != UnsafeUploadAsk {
+		t.Fatalf("default policy = %q, want %q", got, UnsafeUploadAsk)
+	}
+	p := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(p, []byte(`{"theme":"dark"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := Load(p)
+	if err != nil || legacy.UnsafeUploadDir != UnsafeUploadAsk {
+		t.Fatalf("legacy load = %q, %v", legacy.UnsafeUploadDir, err)
+	}
+	s := Default()
+	s.UnsafeUploadDir = "invalid"
+	s.Normalize()
+	if s.UnsafeUploadDir != UnsafeUploadAsk {
+		t.Fatalf("invalid normalized to %q", s.UnsafeUploadDir)
+	}
+	for _, tc := range []struct {
+		raw, want string
+	}{
+		{" allow ", UnsafeUploadAllow},
+		{" deny ", UnsafeUploadDeny},
+		{" ask ", UnsafeUploadAsk},
+	} {
+		s.UnsafeUploadDir = tc.raw
+		s.Normalize()
+		if s.UnsafeUploadDir != tc.want || s.EffectiveUnsafeUploadDir() != tc.want {
+			t.Fatalf("%q normalized to %q (effective %q), want %q", tc.raw, s.UnsafeUploadDir, s.EffectiveUnsafeUploadDir(), tc.want)
+		}
+		if err := Save(p, s); err != nil {
+			t.Fatal(err)
+		}
+		got, err := Load(p)
+		if err != nil || got.UnsafeUploadDir != tc.want {
+			t.Fatalf("round-trip %q => %q, %v", tc.want, got.UnsafeUploadDir, err)
+		}
 	}
 }
 
@@ -519,6 +589,120 @@ func TestTerminalTransfersDefault(t *testing.T) {
 	}
 	if got, err := Load(p); err != nil || got.TerminalTransfers {
 		t.Fatalf("reloaded %v %v", got.TerminalTransfers, err)
+	}
+}
+
+func TestTerminalTransferSettings(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "s.json")
+	// Legacy false disables both protocols while preserving the default rz flag.
+	os.WriteFile(p, []byte(`{"terminalTransfers":false}`), 0o600)
+	s, err := Load(p)
+	if err != nil || s.ZmodemEnabled() || s.TrzszEnabled() || s.AnyTerminalTransferEnabled() || s.TerminalTransfer.RzArgs != DefaultRzArgs || s.EffectiveDropProtocol() != TermDropAsk {
+		t.Fatalf("legacy false loaded %+v (%v)", s.TerminalTransfer, err)
+	}
+	if s.TerminalTransfer.DownloadAsk != TermDownloadAsk {
+		t.Fatalf("download default %q", s.TerminalTransfer.DownloadAsk)
+	}
+
+	// Independent toggles and explicit empty rz flags survive save/load.
+	s = Default()
+	s.SetTrzszEnabled(false)
+	s.TerminalTransfer.DropProtocol = TermDropZmodem
+	s.TerminalTransfer.RzArgs = ""
+	s.TerminalTransfer.TrzArgs = "-y"
+	dir := filepath.Join(t.TempDir(), "sz")
+	s.TerminalTransfer.DownloadDir = "  " + dir + "  "
+	s.TerminalTransfer.DownloadAsk = TermDownloadDefault
+	if err := Save(p, s); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.ZmodemEnabled() || got.TrzszEnabled() || !got.TerminalTransfers {
+		t.Fatalf("toggles: z=%v t=%v legacy=%v", got.ZmodemEnabled(), got.TrzszEnabled(), got.TerminalTransfers)
+	}
+	if got.EffectiveDropProtocol() != TermDropZmodem || got.TerminalTransfer.RzArgs != "" || got.TerminalTransfer.TrzArgs != "-y" || got.TerminalTransfer.DownloadDir != dir || got.TerminalTransfer.DownloadAsk != TermDownloadDefault {
+		t.Fatalf("reloaded %+v", got.TerminalTransfer)
+	}
+
+	// Disabling the active drop protocol resets it to ask.
+	got.SetZmodemEnabled(false)
+	if got.AnyTerminalTransferEnabled() || got.TerminalTransfers || got.EffectiveDropProtocol() != TermDropAsk {
+		t.Fatalf("both disabled: z=%v t=%v legacy=%v drop=%q", got.ZmodemEnabled(), got.TrzszEnabled(), got.TerminalTransfers, got.EffectiveDropProtocol())
+	}
+
+	// Invalid on-disk values are sanitized on load.
+	os.WriteFile(p, []byte(`{"terminalTransfer":{"dropProtocol":"unknown","rzArgs":"-E; rm -rf /","trzArgs":"-y && id","downloadDir":"relative/dir","downloadAsk":"never"}}`), 0o600)
+	got, err = Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.TerminalTransfer.DropProtocol != TermDropAsk || got.TerminalTransfer.RzArgs != DefaultRzArgs || got.TerminalTransfer.TrzArgs != "" || got.TerminalTransfer.DownloadDir != "" || got.TerminalTransfer.DownloadAsk != TermDownloadAsk {
+		t.Fatalf("sanitized %+v", got.TerminalTransfer)
+	}
+}
+
+func TestTransferArgsAndCommands(t *testing.T) {
+	for _, tc := range []struct {
+		cmd, in, want string
+		ok            bool
+	}{
+		{"rz", "", "", true},
+		{"rz", "   ", "", true},
+		{"rz", "-E", "-E", true},
+		{"rz", " -Ebe ", "-Ebe", true},
+		{"rz", "rz -Ebe", "-Ebe", true},
+		{"rz", "rz", "", true},
+		{"rz", "-y -b -e", "-y -b -e", true},
+		{"rz", "-w 4096 --rename --bufsize=8192", "-w 4096 --rename --bufsize=8192", true},
+		{"trz", "trz -y -b", "-y -b", true},
+		{"rz", "-E; rm -rf /", "", false},
+		{"rz", "-E && id", "", false},
+		{"rz", "-E | cat", "", false},
+		{"rz", "-E $(whoami)", "", false},
+		{"rz", "-E `id`", "", false},
+		{"rz", "-E\nwhoami", "", false},
+		{"rz", "-E\r", "", false},
+		{"rz", "-", "", false},
+		{"rz", "--", "", false},
+		{"rz", "plainarg", "", false},
+		{"rz", "-w 4096 extra", "", false},
+		{"rz", "--bufsize=4096 extra", "", false},
+		{"rz", "-" + string(make([]byte, maxTransferArgsLen)), "", false},
+	} {
+		got, ok := ParseTransferArgs(tc.cmd, tc.in)
+		if ok != tc.ok || got != tc.want {
+			t.Errorf("ParseTransferArgs(%q, %q) = (%q, %v), want (%q, %v)", tc.cmd, tc.in, got, ok, tc.want, tc.ok)
+		}
+	}
+	if got := BuildRzCommand(""); got != "rz" {
+		t.Fatalf("BuildRzCommand empty = %q", got)
+	}
+	if got := BuildRzCommand("-Ebe"); got != "rz -Ebe" {
+		t.Fatalf("BuildRzCommand -Ebe = %q", got)
+	}
+	if got := BuildRzCommand("-E; id"); got != "rz -E" {
+		t.Fatalf("BuildRzCommand unsafe = %q", got)
+	}
+	for _, tc := range []struct {
+		args string
+		dirs bool
+		want string
+	}{
+		{"", false, "trz"},
+		{"", true, "trz -d"},
+		{"-y", false, "trz -y"},
+		{"-y", true, "trz -d -y"},
+		{"-yd", true, "trz -yd"},
+		{"--directory -y", true, "trz --directory -y"},
+		{"--dragfile", true, "trz -d --dragfile"},
+		{"-y; id", true, "trz -d"},
+	} {
+		if got := BuildTrzCommand(tc.args, tc.dirs); got != tc.want {
+			t.Errorf("BuildTrzCommand(%q, %v) = %q, want %q", tc.args, tc.dirs, got, tc.want)
+		}
 	}
 }
 

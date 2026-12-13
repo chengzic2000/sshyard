@@ -2,8 +2,6 @@ package rdp
 
 import (
 	"context"
-	"crypto/sha256"
-	"crypto/tls"
 	"encoding/binary"
 	"errors"
 	"image"
@@ -86,6 +84,7 @@ func (s *Session) runAttempt(run *sessionRun, cfg Config, arc *arcTicket) (bool,
 		return ok
 	}
 	if err = c.sendClientInfo(password, arc); err != nil {
+		t.clearKeys()
 		return false, bootstrapError(boot, err)
 	}
 	clear(password)
@@ -99,6 +98,7 @@ func (s *Session) runAttempt(run *sessionRun, cfg Config, arc *arcTicket) (bool,
 	stopWriter()
 	_ = t.Close()
 	<-writerDone
+	t.clearKeys()
 	if c.writeErr != nil {
 		err = c.writeErr
 	}
@@ -134,12 +134,7 @@ func attemptPassword(ctx context.Context, cfg Config) ([]uint16, error) {
 }
 
 func (s *Session) newActiveConn(run *sessionRun, t *rdpTransport, cfg Config) *activeConn {
-	c := &activeConn{transport: t, cfg: cfg, wake: make(chan struct{}, 1)}
-	if raw, ok := t.Conn.(*tls.Conn); ok {
-		if peer := raw.ConnectionState().PeerCertificates; len(peer) > 0 {
-			c.cert = sha256.Sum256(peer[0].Raw)
-		}
-	}
+	c := &activeConn{transport: t, cfg: cfg, cert: t.cert, wake: make(chan struct{}, 1)}
 	c.channels = newVirtualChannels(t.channels, c.sendChannel, func(text string) { s.receiveClipboard(run, c, text) })
 	c.graphics.bitmap = func(rect image.Rectangle, patch *image.RGBA) error { return s.bitmapPatch(run, rect, patch) }
 	c.graphics.pointer = func(p Pointer) { s.setPointer(run, p) }
@@ -157,9 +152,13 @@ func (c *activeConn) disconnect() {
 }
 
 func (c *activeConn) sendClientInfo(password []uint16, arc *arcTicket) error {
+	var clientRandom [32]byte
+	if c.transport.sec != nil {
+		clientRandom = c.transport.sec.clientRandom
+	}
 	var cookie []byte
 	if arc != nil && arc.connectionPeer == c.peer() && c.cert != [32]byte{} {
-		cookie = arc.cookie.clientPacket()
+		cookie = arc.cookie.clientPacket(clientRandom)
 		defer clear(cookie)
 	}
 	p, err := clientInfo(c.cfg, c.transport.LocalAddr(), c.transport.protocol, password, cookie)
@@ -167,7 +166,10 @@ func (c *activeConn) sendClientInfo(password []uint16, arc *arcTicket) error {
 		return &Error{Kind: KindAuth, Err: err}
 	}
 	defer clear(p)
-	return c.transport.sendData(c.transport.globalID, p)
+	if c.transport.sec != nil {
+		return c.transport.sendEncrypted(c.transport.globalID, secInfoPkt, p[4:])
+	}
+	return c.transport.sendRawData(c.transport.globalID, p)
 }
 
 func (c *activeConn) peer() connectionPeer {
@@ -194,8 +196,11 @@ func (s *Session) readLoop(run *sessionRun, c *activeConn) error {
 			handled, done, licenseErr := license.receive(p)
 			if handled || licenseErr != nil {
 				startedLicensing, complete = true, done
-				if done && license.issued != nil {
-					s.saveLicense(run, peer, license.issued)
+				if done {
+					c.transport.licensed = true
+					if license.issued != nil {
+						s.saveLicense(run, peer, license.issued)
+					}
 				}
 				c.wireMu.Unlock()
 				if licenseErr != nil {

@@ -23,6 +23,10 @@ type Snapshot struct {
 	GroupOrder  []string             `json:"groupOrder,omitempty"`
 	GroupLooks  map[string]GroupLook `json:"groupLooks,omitempty"`
 	Snippets    []Snippet            `json:"snippets,omitempty"`
+	// SnippetOrder and SnippetGroupOrder are the snippets' manual order,
+	// absent until one is moved.
+	SnippetOrder      []string `json:"snippetOrder,omitempty"`
+	SnippetGroupOrder []string `json:"snippetGroupOrder,omitempty"`
 }
 
 // Snapshot returns a copy of every entry.
@@ -33,7 +37,17 @@ func (s *Store) Snapshot() Snapshot {
 	if len(s.groupOrder) > 0 {
 		order = s.groupNames()
 	}
-	return Snapshot{Hosts: cloneHosts(s.hosts), Credentials: slices.Clone(s.creds), Proxies: slices.Clone(s.proxies), Forwards: slices.Clone(s.forwards), Groups: slices.Clone(s.groups), GroupOrder: order, GroupLooks: maps.Clone(s.groupLooks), Snippets: slices.Clone(s.snippets)}
+	snap := Snapshot{Hosts: cloneHosts(s.hosts), Credentials: slices.Clone(s.creds), Proxies: slices.Clone(s.proxies), Forwards: slices.Clone(s.forwards), Groups: slices.Clone(s.groups), GroupOrder: order, GroupLooks: maps.Clone(s.groupLooks), Snippets: slices.Clone(s.snippets)}
+	if len(s.snippetOrder) > 0 || len(s.snippetGroupOrder) > 0 {
+		sorted := s.sortedSnippets()
+		if len(s.snippetOrder) > 0 {
+			snap.SnippetOrder = snippetIDs(sorted)
+		}
+		if len(s.snippetGroupOrder) > 0 {
+			snap.SnippetGroupOrder = snippetGroupNames(sorted)
+		}
+	}
+	return snap
 }
 
 // ValidID reports whether id can name an entry: what NewID makes, and no
@@ -119,10 +133,12 @@ func (s *Store) restoreLocked(in Snapshot) error {
 	h, c, p, f, g := slices.Clone(s.hosts), slices.Clone(s.creds), slices.Clone(s.proxies), slices.Clone(s.forwards), slices.Clone(s.groups)
 	n := slices.Clone(s.snippets)
 	order, looks := slices.Clone(s.groupOrder), maps.Clone(s.groupLooks)
+	nOrder, nGroups := slices.Clone(s.snippetOrder), slices.Clone(s.snippetGroupOrder)
 	s.rev++
 	undo := func() {
 		s.hosts, s.creds, s.proxies, s.forwards, s.groups, s.snippets = h, c, p, f, g, n
 		s.groupOrder, s.groupLooks = order, looks
+		s.snippetOrder, s.snippetGroupOrder = nOrder, nGroups
 	}
 	if err := s.merge(in); err != nil {
 		undo()
@@ -211,6 +227,9 @@ func (s *Store) merge(in Snapshot) error {
 			return err
 		}
 		s.snippets = upsert(s.snippets, x, func(n Snippet) string { return n.ID })
+	}
+	if err := s.restoreSnippetOrder(in); err != nil {
+		return err
 	}
 	for _, name := range in.Groups {
 		name = strings.TrimSpace(name)

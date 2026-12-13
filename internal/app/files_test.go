@@ -702,3 +702,102 @@ func TestFilesSortByHeader(t *testing.T) {
 	}
 	click("Name", listed...)
 }
+
+func TestFilesUnsafeUploadPolicyFlow(t *testing.T) {
+	skipWindowsSFTP(t)
+	a, tt, fc, root := filesPane(t)
+	local := fc.fs.local.dir
+	mkOpen := func(name string) string {
+		dir := filepath.Join(root, name)
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(dir, 0o777); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	open1 := mkOpen("open1")
+	open2 := mkOpen("open2")
+	open3 := mkOpen("open3")
+	write(t, filepath.Join(local, "di.php"), "di-v1")
+	write(t, filepath.Join(local, "sys.php"), "sys-v1")
+
+	// Default ask policy prompts before queuing; canceling queues nothing.
+	a.Upload(fc, []string{filepath.Join(local, "di.php")}, open1)
+	waitFor(t, tt, "unsafe prompt", func() bool { return fc.fs.unsafeDst != nil && fc.fs.unsafeDstOpen })
+	if len(fc.fs.transfers.List()) != 0 || !slices.Equal(fc.fs.unsafeDst.dirs, []string{open1}) {
+		t.Fatalf("unexpected unsafe prompt state: dirs=%v transfers=%d", fc.fs.unsafeDst.dirs, len(fc.fs.transfers.List()))
+	}
+	fc.fs.unsafeDstOpen = false
+	tt.Frame()
+	if fc.fs.unsafeDst != nil || len(fc.fs.transfers.List()) != 0 {
+		t.Fatalf("cancel left prompt or queued transfer: prompt=%v transfers=%d", fc.fs.unsafeDst, len(fc.fs.transfers.List()))
+	}
+
+	// Approving with session remember uploads and skips re-prompting for the same folder.
+	a.Upload(fc, []string{filepath.Join(local, "di.php")}, open1)
+	waitFor(t, tt, "unsafe prompt again", func() bool { return fc.fs.unsafeDst != nil && fc.fs.unsafeDstOpen })
+	fc.fs.unsafeDst.remember = true
+	a.approveUnsafeDst(fc, fc.fs.unsafeDst)
+	waitFor(t, tt, "di.php uploaded", func() bool { return read(filepath.Join(open1, "di.php")) == "di-v1" })
+	fc.fs.transfers.Wait()
+	if !fc.fs.trustedUnsafeDirs[open1] {
+		t.Fatalf("folder %q was not remembered for session", open1)
+	}
+
+	a.Upload(fc, []string{filepath.Join(local, "sys.php")}, open1)
+	waitFor(t, tt, "sys.php uploaded without prompt", func() bool { return read(filepath.Join(open1, "sys.php")) == "sys-v1" })
+	fc.fs.transfers.Wait()
+	if fc.fs.unsafeDst != nil {
+		t.Fatal("remembered folder prompted again")
+	}
+
+	// Approving an untrusted 0777 folder chains into the conflict prompt when a file exists.
+	write(t, filepath.Join(open2, "di.php"), "old-di")
+	a.Upload(fc, []string{filepath.Join(local, "di.php")}, open2)
+	waitFor(t, tt, "unsafe prompt before conflict", func() bool { return fc.fs.unsafeDst != nil && fc.fs.unsafeDstOpen })
+	if fc.fs.conflict != nil {
+		t.Fatal("conflict prompt opened before unsafe destination confirmation")
+	}
+	a.approveUnsafeDst(fc, fc.fs.unsafeDst)
+	waitFor(t, tt, "conflict after unsafe approval", func() bool { return fc.fs.conflict != nil && fc.fs.conflictOpen })
+	fc.fs.conflict.choice[fc.fs.conflict.at] = resOverwrite
+	fc.fs.conflict.at++
+	a.resolveConflicts(fc, fc.fs.conflict)
+	waitFor(t, tt, "di.php overwritten", func() bool { return read(filepath.Join(open2, "di.php")) == "di-v1" })
+	fc.fs.transfers.Wait()
+
+	// Relay into an untrusted 0777 folder also prompts under ask policy.
+	write(t, filepath.Join(root, "src.txt"), "relay-body")
+	a.Relay(fc, fc, []string{filepath.Join(root, "src.txt")}, open2)
+	waitFor(t, tt, "relay unsafe prompt", func() bool { return fc.fs.unsafeDst != nil && fc.fs.unsafeDstOpen })
+	a.approveUnsafeDst(fc, fc.fs.unsafeDst)
+	waitFor(t, tt, "relay done", func() bool { return read(filepath.Join(open2, "src.txt")) == "relay-body" })
+	fc.fs.transfers.Wait()
+
+	// Deny policy rejects immediately without prompting or queuing.
+	st := a.settings
+	st.UnsafeUploadDir = settings.UnsafeUploadDeny
+	if err := a.ApplySettings(st); err != nil {
+		t.Fatal(err)
+	}
+	before := len(fc.fs.transfers.List())
+	a.Upload(fc, []string{filepath.Join(local, "di.php")}, open3)
+	waitFor(t, tt, "deny error", func() bool { return fc.fs.remote.err == sftpsvc.ErrUnsafeDestination.Error() })
+	if fc.fs.unsafeDst != nil || len(fc.fs.transfers.List()) != before {
+		t.Fatalf("deny prompted or queued: prompt=%v before=%d after=%d", fc.fs.unsafeDst, before, len(fc.fs.transfers.List()))
+	}
+
+	// Allow policy uploads directly into an untrusted 0777 folder without prompting.
+	st.UnsafeUploadDir = settings.UnsafeUploadAllow
+	if err := a.ApplySettings(st); err != nil {
+		t.Fatal(err)
+	}
+	a.Upload(fc, []string{filepath.Join(local, "di.php")}, open3)
+	waitFor(t, tt, "allow upload", func() bool { return read(filepath.Join(open3, "di.php")) == "di-v1" })
+	fc.fs.transfers.Wait()
+	if fc.fs.unsafeDst != nil {
+		t.Fatal("allow policy opened unsafe prompt")
+	}
+}

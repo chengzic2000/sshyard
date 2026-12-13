@@ -39,6 +39,7 @@ type fileWork struct {
 	remote, extract bool
 	name            string
 	cancel          context.CancelFunc
+	canceling       bool
 }
 
 // workingView shows the compression or extraction under way, with a way
@@ -52,14 +53,21 @@ func (a *App) workingView(c *ui.Context, cn *conn, tok theme.Tokens, m locales.M
 	if w.extract {
 		text, ic = m.Extracting(shownName(w.name)), icons.Extract
 	}
+	if w.canceling {
+		text = m.DockerArchiveCanceling()
+	}
 	col := tok.Accent
 	ui.Row(c.Key("working")).FillWidth().Padding(6, 8, 6, 12).Gap(8).AlignItems(ui.Center).
 		Radius(theme.RadiusControl).Background(col.Alpha(0.12)).Border(1, col.Alpha(0.22)).Children(func() {
 		ui.Icon(c, ic.SVG).Size(14, 14).Shrink(0).TextColor(col)
 		ui.Text(c, text).FontSize(theme.Footnote).Grow(1).Shrink(1)
-		if pill(c, m.Cancel(), false, false, false) {
+		if pill(c, m.Cancel(), false, false, w.canceling) {
 			w.cancel()
-			cn.fs.working = nil
+			if w.remote && cn.dockerTarget != nil {
+				w.canceling = true
+			} else {
+				cn.fs.working = nil
+			}
 		}
 	})
 }
@@ -250,7 +258,11 @@ func (a *App) compress(cn *conn, ask *compressAsk, m locales.Messages) error {
 		if sc.Exists(dst) {
 			return exists
 		}
-		err := runRemote(ctx, client, sftpsvc.CompressCommand(dir, names, dst, f))
+		cmd := sftpsvc.CompressCommand(dir, names, dst, f)
+		if cn.dockerTarget != nil {
+			return sc.ContainerArchive(ctx, cmd, dst)
+		}
+		err := runRemote(ctx, client, cmd)
 		if err != nil {
 			sc.Remove(dst) // what the command made of it
 		}
@@ -306,6 +318,9 @@ func (a *App) extract(cn *conn, remote bool, name string) {
 		}
 		if _, err := sc.Mkdir(dir, made); err != nil {
 			return err
+		}
+		if cn.dockerTarget != nil {
+			return sc.ContainerArchive(ctx, cmd, dst)
 		}
 		if err = runRemote(ctx, client, cmd); err != nil {
 			sc.Remove(dst)

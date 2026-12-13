@@ -226,7 +226,8 @@ func parseShellIdle(out string) (bool, error) {
 }
 
 // probeShell runs the body made for the session shell's tag ("" untagged) on
-// its connection, through a probe shell kept open there between reads.
+// its connection, through a probe shell kept open there between reads
+// (never on a Windows OpenSSH server, where found is false).
 // Should that not start, or break, it runs it on a channel of its own,
 // and the next read starts another; one that never answered is not
 // started again on the connection. One read runs at a time. found is
@@ -252,6 +253,10 @@ func (s *Session) probeShell(ctx context.Context, body func(tag string) string) 
 	s.mu.Unlock()
 	if client == nil {
 		return "", false, errors.New("session: not connected")
+	}
+	if WindowsServer(client) {
+		// sh is not run there: as a body that exited with an error.
+		return "", false, nil
 	}
 	if start {
 		var err error

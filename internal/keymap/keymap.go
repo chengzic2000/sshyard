@@ -21,15 +21,15 @@ var mods = []struct {
 	name string
 }{{ui.Ctrl, "ctrl"}, {ui.Alt, "alt"}, {ui.Shift, "shift"}, {ui.Super, "super"}}
 
-// names are the keys a shortcut may use: letters, digits, punctuation,
-// Insert and the function keys. The others edit text or move in it.
+// names are the keys settings can store. Each action further restricts
+// which of them it may use.
 var names = func() map[ui.Key]string {
 	n := map[ui.Key]string{
 		ui.KeyMinus: "minus", ui.KeyEqual: "equal", ui.KeyComma: "comma", ui.KeyPeriod: "period",
 		ui.KeySlash: "slash", ui.KeySemicolon: "semicolon", ui.KeyQuote: "quote",
 		ui.KeyBracketLeft: "bracketleft", ui.KeyBracketRight: "bracketright",
 		ui.KeyBackslash: "backslash", ui.KeyBackquote: "backquote",
-		ui.KeyInsert: "insert",
+		ui.KeyInsert: "insert", ui.KeyTab: "tab", ui.KeyRight: "right", ui.KeyEnd: "end",
 	}
 	for k := ui.KeyA; k <= ui.KeyZ; k++ {
 		n[k] = string(rune('a' + k - ui.KeyA))

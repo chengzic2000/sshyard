@@ -130,6 +130,9 @@ func TestTerminalClipboardShortcuts(t *testing.T) {
 		{"linux default ctrl+c interrupts even with selection", "linux", nil, ui.Ctrl, ui.KeyC, true, "", copied, "\x03", true},
 		{"linux default ctrl+v reaches shell", "linux", nil, ui.Ctrl, ui.KeyV, false, "", copied, "\x16", true},
 		{"linux default shift+insert pastes", "linux", nil, ui.Shift, ui.KeyInsert, false, "a", copied, bracketed + "a", false},
+		{"linux default ctrl+insert copies selection", "linux", nil, ui.Ctrl, ui.KeyInsert, true, "", selected, "", false},
+		{"linux default ctrl+insert reaches program without selection", "linux", nil, ui.Ctrl, ui.KeyInsert, false, "", copied, "\x1b[2;5~", false},
+		{"linux custom ctrl+insert paste wins over fallback copy", "linux", map[string]string{actTermPaste: "ctrl+insert"}, ui.Ctrl, ui.KeyInsert, true, "", copied, bracketed, false},
 
 		// Linux customized to Ctrl+C / Ctrl+V: smart Ctrl+C copies selection or interrupts.
 		{"linux custom ctrl+c copies selection", "linux", map[string]string{actTermCopy: "ctrl+c", actTermPaste: "ctrl+v"}, ui.Ctrl, ui.KeyC, true, "", selected, "", true},
@@ -149,6 +152,8 @@ func TestTerminalClipboardShortcuts(t *testing.T) {
 		{"windows default ctrl+c copies selection", "windows", nil, ui.Ctrl, ui.KeyC, true, "", selected, "", true},
 		{"windows default ctrl+c interrupts without selection", "windows", nil, ui.Ctrl, ui.KeyC, false, "", copied, "\x03", true},
 		{"windows default ctrl+shift+c no selection consumes key", "windows", nil, ui.Ctrl | ui.Shift, ui.KeyC, false, "", copied, "", true},
+		{"windows default ctrl+insert copies selection", "windows", nil, ui.Ctrl, ui.KeyInsert, true, "", selected, "", false},
+		{"windows custom copy keeps ctrl+insert", "windows", map[string]string{actTermCopy: "ctrl+shift+c"}, ui.Ctrl, ui.KeyInsert, true, "", selected, "", false},
 		{"windows custom ctrl+shift+v releases ctrl+v to shell", "windows", map[string]string{actTermPaste: "ctrl+shift+v"}, ui.Ctrl, ui.KeyV, false, "", copied, "\x16", true},
 		{"windows custom ctrl+shift+v pastes", "windows", map[string]string{actTermPaste: "ctrl+shift+v"}, ui.Ctrl | ui.Shift, ui.KeyV, false, "", copied, bracketed, true},
 		{"windows custom ctrl+shift+c releases ctrl+c even with selection", "windows", map[string]string{actTermCopy: "ctrl+shift+c"}, ui.Ctrl, ui.KeyC, true, "", copied, "\x03", true},

@@ -13,22 +13,32 @@ SSHYard는 macOS, Windows 및 Linux용 네이티브 데스크톱 SSH / SFTP 클�
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/terminal-ai-assistant.webp" alt="터미널 및 AI 도우미" width="100%"><br>
-      터미널 및 AI 도우미
+      <img src="docs/screenshots/en/system-monitor.webp" alt="왼쪽에 터미널, 오른쪽에 시스템 모니터 창이 있는 SSHYard" width="100%"><br>
+      시스템 모니터
     </td>
     <td width="50%" align="center">
-      <img src="docs/sftp-file-manager.webp" alt="SFTP 파일 관리자" width="100%"><br>
-      SFTP 파일 관리자
+      <img src="docs/screenshots/en/general-settings.webp" alt="언어 메뉴가 열린 라이트 모드의 SSHYard 일반 설정" width="100%"><br>
+      설정
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/system-monitor.webp" alt="시스템 모니터" width="100%"><br>
-      시스템 모니터
+      <img src="docs/screenshots/en/acp-agents.webp" alt="Claude Code, Codex, Grok이 표시된 SSHYard의 ACP 에이전트 설정 대화 상자" width="100%"><br>
+      ACP 에이전트
     </td>
     <td width="50%" align="center">
-      <img src="docs/ai-assistant-settings.webp" alt="AI 도우미 설정" width="100%"><br>
-      AI 도우미 설정
+      <img src="docs/screenshots/en/mcp-skill.webp" alt="공개 API, 허용 호스트, MCP 엔드포인트, 스킬이 있는 SSHYard MCP / 스킬 설정" width="100%"><br>
+      MCP / 스킬
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/en/split-workspace.webp" alt="두 SSH 터미널, SFTP 파일 목록, 로컬 터미널로 나뉜 SSHYard 탭" width="100%"><br>
+      분할 창
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/en/terminal-ai-assistant.webp" alt="왼쪽에 터미널(하나는 top 실행 중), 오른쪽에 호스트 리소스 사용량을 보고하는 AI 도우미가 있는 SSHYard" width="100%"><br>
+      터미널과 AI
     </td>
   </tr>
 </table>
@@ -40,12 +50,13 @@ SSHYard는 macOS, Windows 및 Linux용 네이티브 데스크톱 SSH / SFTP 클�
   - 트루 컬러, 전각 문자, 입력기와 tmux, vim, htop의 마우스 조작 지원
   - 내장 색 구성표 10종과 `.itermcolors` 가져오기, 키워드 강조, 줄 번호와 타임스탬프, 커서·줄 높이·글자 폭 조절
   - 다양한 출력 인코딩을 호스트별로 설정, ⌘ / Ctrl + 클릭으로 터미널의 링크 열기, ⌥ / Alt + 드래그로 사각형 블록 선택
-  - 입력하는 동안 호스트의 셸 기록에서 명령을 제안하고 → 또는 End로 수락, 폴더의 파일 목록으로 경로 완성
-  - SSH 외에 Telnet, 직렬 포트 및 로컬 터미널 지원(Windows에서는 PowerShell, CMD, Git Bash, WSL 선택)
+  - 입력하는 동안 호스트의 셸 기록에서 명령을 제안하고 사용자 지정 단축키(기본값은 → 또는 End)로 수락, 폴더의 파일 목록으로 경로 완성
+  - SSH 외에 Telnet, RDP 원격 데스크톱, ADB(Android 기기), 직렬 포트 및 로컬 터미널 지원(Windows에서는 PowerShell, CMD, Git Bash, WSL 선택)
   - Windows 원격 데스크톱(RDP)을 탭이나 분할 창에서 바로 열기: 창 크기에 맞는 해상도, 클립보드 텍스트, TLS 및 네트워크 수준 인증, 프록시나 SSH 점프 호스트 경유 연결
   - Windows에서는 RDP 호스트를 시스템의 원격 데스크톱 연결로 열 수도 있음: 저장된 비밀번호 사용, 프록시나 점프 호스트 경유 연결 지원
   - `sshyard --path <폴더>` 또는 Finder의 폴더용 'Open With → SSHYard'로 지정한 폴더에서 로컬 터미널 열기; 앱이 실행 중이면 기존 창에서 열림
   - 같은 호스트의 여러 창에서 연결을 공유하고 자동으로 재연결하며, 네트워크가 바뀌거나 잠자기에서 깨어나면 바로 재연결하고 이전 폴더로 돌아감
+  - 선택형 유휴 연결 끊김 방지: SSH 또는 Telnet 터미널에 정해진 시간 동안 입력이 없으면 빈 프롬프트에서 Enter(또는 사용자 지정 키)를 자동으로 보내, 셸의 `TMOUT`이나 배스천의 유휴 시간 초과로 세션이 닫히지 않게 함; 전역 또는 호스트별로 설정
 
 - **작업 공간**
   - 시스템 모니터, 프로세스 사용량, 호스트 상세 정보, Docker, tmux, 스니펫, 명령 기록, 명령 브로드캐스트, 세션 로그를 끌어서 옮길 수 있는 창으로 열어 아무 창 옆이나 다른 탭에 배치
@@ -63,7 +74,7 @@ SSHYard는 macOS, Windows 및 Linux용 네이티브 데스크톱 SSH / SFTP 클�
   - 일시 정지, 재개 및 다시 시도가 가능하고 전송 중에는 컴퓨터를 깨어 있게 하는 전송 대기열
 
 - **AI 도우미**
-  - 호스트별 전용 도우미로 명령 실행 및 파일 편집, SSH·Telnet·직렬 포트·로컬 터미널 모두 지원, 대화는 호스트별로 저장
+  - 호스트별 전용 도우미로 명령 실행 및 파일 편집, SSH·Telnet·ADB·직렬 포트·로컬 터미널 모두 지원, 대화는 호스트별로 저장
   - AI 제공자 연결 또는 이 컴퓨터에서 자동으로 찾은 ACP 에이전트(Claude Code, Codex, Grok, Gemini CLI 등) 사용. 여러 개를 함께 추가하고 각 에이전트가 지원하는 모델과 사고 수준을 고를 수 있으며, 작업은 원격 호스트에서만 이루어집니다
   - 이미지와 파일을 붙여 넣어 첨부
   - 묻기, 검토 또는 전체 접근 모드 선택, 검토 모델·턴당 도구 호출 한도·요청 시간 제한 설정

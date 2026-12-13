@@ -13,22 +13,32 @@ SSHYardは、macOS、Windows、Linux向けのネイティブデスクトップSS
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/terminal-ai-assistant.webp" alt="ターミナルとAIアシスタント" width="100%"><br>
-      ターミナルとAIアシスタント
+      <img src="docs/screenshots/en/system-monitor.webp" alt="左にターミナル、右にシステムモニターのペインを表示した SSHYard" width="100%"><br>
+      システムモニター
     </td>
     <td width="50%" align="center">
-      <img src="docs/sftp-file-manager.webp" alt="SFTPファイルマネージャー" width="100%"><br>
-      SFTPファイルマネージャー
+      <img src="docs/screenshots/en/general-settings.webp" alt="言語メニューを開いた、ライトモードの SSHYard の一般設定" width="100%"><br>
+      設定
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/system-monitor.webp" alt="システムモニター" width="100%"><br>
-      システムモニター
+      <img src="docs/screenshots/en/acp-agents.webp" alt="Claude Code、Codex、Grok が並ぶ SSHYard の「ACPエージェントを設定」ダイアログ" width="100%"><br>
+      ACP エージェント
     </td>
     <td width="50%" align="center">
-      <img src="docs/ai-assistant-settings.webp" alt="AIアシスタントの設定" width="100%"><br>
-      AIアシスタントの設定
+      <img src="docs/screenshots/en/mcp-skill.webp" alt="公開API、許可するホスト、MCP エンドポイント、スキルが並ぶ SSHYard の MCP / スキル設定" width="100%"><br>
+      MCP / スキル
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/en/split-workspace.webp" alt="2 つの SSH ターミナル、SFTP ファイル一覧、ローカルターミナルに分割した SSHYard のタブ" width="100%"><br>
+      分割ペイン
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/en/terminal-ai-assistant.webp" alt="左にターミナル（1 つは top を実行中）、右にホストのリソース使用状況を報告する AI アシスタントを表示した SSHYard" width="100%"><br>
+      ターミナルと AI
     </td>
   </tr>
 </table>
@@ -40,12 +50,13 @@ SSHYardは、macOS、Windows、Linux向けのネイティブデスクトップSS
   - トゥルーカラー、全角文字、入力メソッドに対応し、tmux、vim、htopでマウス操作が可能
   - 10種類の内蔵カラースキームと`.itermcolors`のインポート、キーワードのハイライト、行番号とタイムスタンプ、カーソル・行の高さ・文字幅の調整
   - 多数の出力エンコーディングをホストごとに設定可能、⌘ / Ctrl + クリックでターミナル内のURLを開く、⌥ / Alt + ドラッグで矩形選択
-  - 入力中にホストのシェル履歴からコマンドを提案し、→ または End で確定、フォルダ内のファイル一覧からパスを補完
-  - SSHに加えてTelnet、シリアルポート、ローカルターミナルに対応（WindowsではPowerShell、CMD、Git Bash、WSLを選択可能）
+  - 入力中にホストのシェル履歴からコマンドを提案し、変更可能なショートカット（既定は → または End）で確定、フォルダ内のファイル一覧からパスを補完
+  - SSHに加えてTelnet、RDPリモートデスクトップ、ADB（Androidデバイス）、シリアルポート、ローカルターミナルに対応（WindowsではPowerShell、CMD、Git Bash、WSLを選択可能）
   - Windowsのリモートデスクトップ（RDP）をタブや分割ペインでそのまま開ける。解像度はペインに追従し、クリップボードのテキスト、TLSとネットワークレベル認証、プロキシやSSH踏み台経由の接続に対応
   - Windowsでは、RDPホストをシステム付属の「リモート デスクトップ接続」で開くことも可能。保存したパスワードを使い、プロキシや踏み台経由にも対応
   - `sshyard --path <フォルダー>`、または Finder でフォルダーの「このアプリケーションで開く → SSHYard」を選んで、指定したフォルダーにローカルターミナルを開く。アプリ実行中なら既存のウィンドウで開きます
   - 同じホストのペイン間で接続を共有し、自動再接続にも対応。ネットワークの切り替えやスリープ解除の直後に再接続し、元のフォルダーに戻ります
+  - オプションのアイドル切断防止：SSH または Telnet のターミナルで一定時間入力がないと、空のプロンプトで Enter（または任意のキー）を自動送信し、シェルの `TMOUT` や踏み台のアイドルタイムアウトによる切断を防ぎます。全体でもホストごとにも設定できます
 
 - **ワークスペース**
   - システムモニター、プロセスの使用状況、ホストの詳細、Docker、tmux、スニペット、コマンド履歴、コマンドの一斉送信、セッションログはドラッグできるペインで、任意のペインの横や別のタブに配置可能
@@ -63,7 +74,7 @@ SSHYardは、macOS、Windows、Linux向けのネイティブデスクトップSS
   - 一時停止、再開、再試行ができ、転送中はコンピューターをスリープさせない転送キュー
 
 - **AIアシスタント**
-  - ホストごとの専用アシスタントからコマンド実行やファイル編集が可能。SSH、Telnet、シリアル、ローカルターミナルのいずれでも使え、会話はホストごとに保存
+  - ホストごとの専用アシスタントからコマンド実行やファイル編集が可能。SSH、Telnet、ADB、シリアル、ローカルターミナルのいずれでも使え、会話はホストごとに保存
   - AIプロバイダーへの接続、またはこのコンピューターで自動検出したACPエージェント（Claude Code、Codex、Grok、Gemini CLIなど）の利用。複数を同時に追加でき、それぞれが対応するモデルと思考レベルを選べます。作業は常にリモートホスト上で行われます
   - 画像やファイルを貼り付けて添付
   - 「確認」「審査」「フルアクセス」の各モードと、審査モデル・1ターンのツール呼び出し上限・リクエストのタイムアウトの設定

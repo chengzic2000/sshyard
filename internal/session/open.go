@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 
+	"github.com/Licoy/sshyard/internal/adb"
 	"github.com/Licoy/sshyard/internal/serial"
 	"github.com/Licoy/sshyard/internal/telnet"
 )
@@ -53,3 +54,15 @@ func Serial(c serial.Config) Opener {
 type serialStream struct{ serial.Port }
 
 func (serialStream) Resize(int, int) error { return nil }
+
+// ADB opens a shell on the Android device named device (a serial number,
+// or host:port over the network) through this computer's adb server.
+func ADB(device string) Opener {
+	return func(ctx context.Context, cols, rows int, term string) (Stream, error) {
+		s, err := adb.Open(ctx, device, term, cols, rows)
+		if err != nil {
+			return nil, err
+		}
+		return s, nil
+	}
+}

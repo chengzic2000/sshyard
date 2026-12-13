@@ -3,10 +3,8 @@ package app
 import (
 	"context"
 	"strconv"
-	"strings"
 	"time"
 
-	"github.com/Licoy/sshyard/internal/cmdline"
 	"github.com/Licoy/sshyard/internal/layout"
 	"github.com/Licoy/sshyard/internal/session"
 	"github.com/Licoy/sshyard/internal/vt"
@@ -375,7 +373,7 @@ func (a *App) watchPaneCommand(cn *conn, visible bool, minDur time.Duration, now
 					}
 				} else {
 					cw.checkedGen = cw.lastGen
-					if termAtPrompt(cn.s.Term) {
+					if session.AtPrompt(cn.s.Term) {
 						cw.running = false
 						cw.procSawBusy = false
 						cw.probeIdle = 0
@@ -422,7 +420,7 @@ func (a *App) watchPaneCommand(cn *conn, visible bool, minDur time.Duration, now
 		return
 	}
 	cw.checkedGen = cw.lastGen
-	if termAtPrompt(cn.s.Term) {
+	if session.AtPrompt(cn.s.Term) {
 		if visible {
 			cw.running = false
 		} else {
@@ -520,12 +518,6 @@ func (a *App) finishCmdProbe(cn *conn, connects int, cmdGen uint64, idle bool, e
 			cw.probeIdle = 0
 		}
 	}
-}
-
-func termAtPrompt(t *vt.Terminal) bool {
-	snap := t.Snapshot(0)
-	before, after, ok := snap.CursorText()
-	return ok && (after == "" || strings.HasPrefix(after, "  ")) && cmdline.LooksLikePrompt(before)
 }
 
 // paneCommandDone reports whether terminal pane cn is connected and has an

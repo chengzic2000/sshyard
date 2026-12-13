@@ -48,7 +48,7 @@ func (c *Client) operationClient(ctx context.Context) (*Client, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if c.sudo == nil && c.protocol != SCPOnly {
+	if c.container == nil && c.sudo == nil && c.protocol != SCPOnly {
 		if sub := c.operations.take(); sub != nil {
 			return sub, nil
 		}
@@ -100,6 +100,9 @@ func (c *Client) newOperation(ctx context.Context) (*Client, error) {
 func (c *Client) negotiateOperation(ctx context.Context) (*Client, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if c.container != nil {
+		return c.containerOperation()
 	}
 	if c.sudo != nil {
 		return c.sudoOperation(ctx)
@@ -230,14 +233,11 @@ func channelLost(err error) bool {
 }
 
 // withOperation runs f on an SFTP channel of its own, which ending ctx
-// closes, then gives the channel back (release). An idempotent f may
-// take a channel at rest in the pool, and runs again once on a new one
-// when that channel turns out dead; any other f gets a new channel.
+// closes, then gives the channel back (release). Every operation may take
+// a channel at rest in the pool, exclusively. Only an idempotent f runs
+// again once on a new channel when the reused one turns out dead.
 func (c *Client) withOperation(ctx context.Context, idempotent bool, f func(sub *Client) error) error {
 	open := c.operationClient
-	if !idempotent {
-		open = c.newOperation
-	}
 	for {
 		sub, err := open(ctx)
 		if err != nil {

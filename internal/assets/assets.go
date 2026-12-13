@@ -41,6 +41,34 @@ const (
 	MetricsOff MetricsMode = "off"
 )
 
+// AntiIdleMode is a host's anti-idle input: follow the setting
+// (settings.AntiIdle), on, or off.
+type AntiIdleMode string
+
+const (
+	// AntiIdleFollow uses the setting.
+	AntiIdleFollow AntiIdleMode = ""
+	// AntiIdleOn sends it whatever the setting.
+	AntiIdleOn AntiIdleMode = "on"
+	// AntiIdleOff never sends it.
+	AntiIdleOff AntiIdleMode = "off"
+)
+
+// ExitCloseMode is what happens to an SSH host's terminal panes whose
+// shell exited, in place of the setting (settings.ExitClose).
+type ExitCloseMode string
+
+const (
+	// ExitCloseFollow uses the setting.
+	ExitCloseFollow ExitCloseMode = ""
+	// ExitCloseNever keeps the pane.
+	ExitCloseNever ExitCloseMode = "never"
+	// ExitCloseSuccess closes the pane when the shell exited with 0.
+	ExitCloseSuccess ExitCloseMode = "success"
+	// ExitCloseAlways closes the pane whatever the code.
+	ExitCloseAlways ExitCloseMode = "always"
+)
+
 // AuthMethod is how a host authenticates.
 type AuthMethod string
 
@@ -62,9 +90,10 @@ const (
 	AuthNone AuthMethod = "none"
 )
 
-// Host is a saved SSH, Telnet or RDP server or a serial device:
-// where it is and how to reach it. It holds no secret; host-owned and
-// reusable secrets live in the encrypted store.
+// Host is a saved SSH, Telnet or RDP server, a serial device or an
+// Android device reached with ADB: where it is and how to reach it. It
+// holds no secret; host-owned and reusable secrets live in the encrypted
+// store.
 type Host struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
@@ -127,6 +156,10 @@ type Host struct {
 	// PreConnectTimeout is how many seconds the command may run, up to
 	// PreConnectMaxTimeout; 0 is session.PreConnectDefaultTimeout.
 	PreConnectTimeout int `json:"preConnectTimeout,omitempty"`
+	// ConnectTimeout is how many seconds an SSH or Telnet host's dial
+	// and handshake may take, up to ConnectMaxTimeout; 0 is
+	// session.DefaultTimeout.
+	ConnectTimeout int `json:"connectTimeout,omitempty"`
 	// OSC52 overrides the global OSC 52 write policy (allow, ask or
 	// deny). Empty follows the global setting.
 	OSC52 string `json:"osc52,omitempty"`
@@ -136,6 +169,16 @@ type Host struct {
 	// Metrics is whether this host shows the metrics bar: follow the
 	// global setting, always, or never.
 	Metrics MetricsMode `json:"metrics,omitempty"`
+	// ExitClose is what happens to the SSH host's terminal panes whose
+	// shell exited: follow the setting, or the host's own choice.
+	ExitClose ExitCloseMode `json:"exitClose,omitempty"`
+	// AntiIdle is whether an SSH or Telnet host's terminals type input
+	// by themselves while the user types none: follow the setting, on or
+	// off. AntiIdleSeconds and AntiIdleSend override the setting's
+	// interval and input (settings.ParseIdleSend); 0 and "" follow it.
+	AntiIdle        AntiIdleMode `json:"antiIdle,omitempty"`
+	AntiIdleSeconds int          `json:"antiIdleSeconds,omitempty"`
+	AntiIdleSend    string       `json:"antiIdleSend,omitempty"`
 	// AIPolicy is the host's AI permission override. An empty mode
 	// inherits the global default.
 	AIPolicy AIPolicy `json:"aiPolicy,omitempty"`
@@ -190,8 +233,8 @@ func (h Host) Label() string {
 	return h.Address
 }
 
-// Target is an SSH destination, a Telnet or RDP URL, or a serial port
-// with its speed and frame.
+// Target is an SSH destination, a Telnet, RDP or ADB URL, or a serial
+// port with its speed and frame.
 func (h Host) Target() string {
 	if !h.SSH() {
 		return h.streamTarget()
@@ -250,6 +293,7 @@ func (h *Host) Normalize() {
 	if h.Port == 0 {
 		h.Port = h.Protocol.DefaultPort()
 	}
+	h.ConnectTimeout = min(max(h.ConnectTimeout, 0), ConnectMaxTimeout)
 	if !h.IsRDP() {
 		h.RDP = nil
 	}
@@ -288,6 +332,25 @@ func (h *Host) Normalize() {
 	case MetricsFollow, MetricsOn, MetricsOff:
 	default:
 		h.Metrics = MetricsFollow
+	}
+	switch h.ExitClose {
+	case ExitCloseFollow, ExitCloseNever, ExitCloseSuccess, ExitCloseAlways:
+	default:
+		h.ExitClose = ExitCloseFollow
+	}
+	switch h.AntiIdle {
+	case AntiIdleFollow, AntiIdleOn, AntiIdleOff:
+	default:
+		h.AntiIdle = AntiIdleFollow
+	}
+	if h.AntiIdleSeconds != 0 && !settings.IdleSecondsOK(h.AntiIdleSeconds) {
+		h.AntiIdleSeconds = 0
+	}
+	if _, err := settings.ParseIdleSend(h.AntiIdleSend); err != nil {
+		h.AntiIdleSend = ""
+	}
+	if !h.SSH() && h.Protocol != ProtoTelnet {
+		h.AntiIdle, h.AntiIdleSeconds, h.AntiIdleSend = AntiIdleFollow, 0, ""
 	}
 	h.AIPolicy.normalize()
 }
@@ -414,6 +477,9 @@ type Store struct {
 	groupOrder []string
 	// groupLooks are the looks of the groups given one.
 	groupLooks map[string]GroupLook
+	// snippetOrder (entry IDs) and snippetGroupOrder (named groups) are
+	// the snippets' manual order, empty until one is moved.
+	snippetOrder, snippetGroupOrder []string
 	// discarded are the host IDs of an older file Open threw away.
 	discarded []string
 	// at is where each host was in hosts as last looked up, a hint index
@@ -433,6 +499,9 @@ type file struct {
 	GroupOrder  []string             `json:"groupOrder,omitempty"`
 	GroupLooks  map[string]GroupLook `json:"groupLooks,omitempty"`
 	Snippets    []Snippet            `json:"snippets,omitempty"`
+	// SnippetOrder and SnippetGroupOrder are the snippets' manual order.
+	SnippetOrder      []string `json:"snippetOrder,omitempty"`
+	SnippetGroupOrder []string `json:"snippetGroupOrder,omitempty"`
 }
 
 // Open reads the store at path; a missing file is an empty store. A file
@@ -477,6 +546,7 @@ func Open(path string) (*Store, error) {
 	}
 	s.hosts, s.creds, s.proxies, s.forwards, s.groups, s.snippets = f.Hosts, f.Credentials, f.Proxies, f.Forwards, f.Groups, f.Snippets
 	s.groupOrder, s.groupLooks = f.GroupOrder, f.GroupLooks
+	s.snippetOrder, s.snippetGroupOrder = f.SnippetOrder, f.SnippetGroupOrder
 	return s, nil
 }
 
@@ -488,7 +558,8 @@ func (s *Store) save() error {
 	if s.path == "" {
 		return nil
 	}
-	f := file{Version: SchemaVersion, Hosts: s.hosts, Credentials: s.creds, Proxies: s.proxies, Forwards: s.forwards, Groups: s.groups, GroupOrder: s.groupOrder, GroupLooks: s.groupLooks, Snippets: s.snippets}
+	f := file{Version: SchemaVersion, Hosts: s.hosts, Credentials: s.creds, Proxies: s.proxies, Forwards: s.forwards, Groups: s.groups, GroupOrder: s.groupOrder, GroupLooks: s.groupLooks, Snippets: s.snippets,
+		SnippetOrder: s.snippetOrder, SnippetGroupOrder: s.snippetGroupOrder}
 	// Empty lists are written as [], not null.
 	if f.Hosts == nil {
 		f.Hosts = []Host{}
@@ -514,14 +585,17 @@ func (s *Store) commit(fn func()) error {
 	h, c, p, f, g := slices.Clone(s.hosts), slices.Clone(s.creds), slices.Clone(s.proxies), slices.Clone(s.forwards), slices.Clone(s.groups)
 	n := slices.Clone(s.snippets)
 	order, looks := slices.Clone(s.groupOrder), maps.Clone(s.groupLooks)
+	nOrder, nGroups := slices.Clone(s.snippetOrder), slices.Clone(s.snippetGroupOrder)
 	s.rev++
 	fn()
 	if len(s.groupOrder) > 0 {
 		s.groupOrder = s.groupNames()
 	}
+	s.tidySnippetOrder()
 	if err := s.save(); err != nil {
 		s.hosts, s.creds, s.proxies, s.forwards, s.groups, s.snippets = h, c, p, f, g, n
 		s.groupOrder, s.groupLooks = order, looks
+		s.snippetOrder, s.snippetGroupOrder = nOrder, nGroups
 		return err
 	}
 	return nil

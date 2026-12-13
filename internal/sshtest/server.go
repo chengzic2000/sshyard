@@ -95,6 +95,7 @@ type Server struct {
 	ln       net.Listener
 	mu       sync.Mutex
 	kbd      func(m ssh.ConnMetadata, client ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error)
+	version  string
 	conns    map[net.Conn]bool
 	logins   atomic.Int32
 	lastPTY  PTY
@@ -201,6 +202,9 @@ func (s *Server) config() *ssh.ServerConfig {
 		ServerVersion: "SSH-2.0-SSHYardTest",
 	}
 	s.mu.Lock()
+	if s.version != "" {
+		cfg.ServerVersion = s.version
+	}
 	cfg.KeyboardInteractiveCallback = s.kbd
 	s.mu.Unlock()
 	cfg.AddHostKey(s.HostKey)
@@ -691,4 +695,12 @@ func ShellExec(dir string) func(ch ssh.Channel, cmd string) int {
 		}
 		return 0
 	}
+}
+
+// SetVersion sets the identification the server announces to the next
+// connections; empty is "SSH-2.0-SSHYardTest".
+func (s *Server) SetVersion(v string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.version = v
 }

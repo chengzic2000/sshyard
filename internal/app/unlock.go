@@ -67,7 +67,7 @@ func (a *App) prepareStorage() error {
 	}
 	// A reset of the app lock left the data folder to empty, now that no
 	// other copy writes to it.
-	if done, err := finishReset(a.p.DataDir); err != nil {
+	if done, err := finishReset(a.p.DataDir, a.p.LogsDir); err != nil {
 		a.closeSecrets(kc)
 		return &keychain.OpError{Op: "file-write", Err: err}
 	} else if done {
@@ -77,6 +77,7 @@ func (a *App) prepareStorage() error {
 		}
 		a.toast(func(m locales.Messages) ui.Toast { return ui.Toast{Title: m.AppLockResetDone()} })
 	}
+	a.openAppLog()
 	if err := a.loadData(); err != nil {
 		a.closeSecrets(kc)
 		return &keychain.OpError{Op: "file-read", Err: err}
@@ -218,7 +219,7 @@ func (a *App) acceptUnlock(err error) {
 }
 
 // StoragePaths keeps the canonical lifetime lock separate from overridden data.
-type StoragePaths struct{ DataDir, LockPath, Scope string }
+type StoragePaths struct{ DataDir, LogsDir, LockPath, Scope string }
 
 func (a *App) resolveStorage() error {
 	if a.p.ResolveStorage != nil {
@@ -226,7 +227,7 @@ func (a *App) resolveStorage() error {
 		if err != nil {
 			return &keychain.OpError{Op: "file-read", Err: err}
 		}
-		a.p.DataDir, a.p.SecretLockPath, a.p.SecretScope = paths.DataDir, paths.LockPath, paths.Scope
+		a.p.DataDir, a.p.LogsDir, a.p.SecretLockPath, a.p.SecretScope = paths.DataDir, paths.LogsDir, paths.LockPath, paths.Scope
 	} else if a.p.StartupError != nil {
 		return &keychain.OpError{Op: "file-read", Err: a.p.StartupError}
 	}

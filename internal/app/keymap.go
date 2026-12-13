@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"maps"
 	"runtime"
 	"slices"
@@ -28,6 +29,7 @@ const (
 	actFind           = "find"
 	actTermCopy       = "terminalCopy"
 	actTermPaste      = "terminalPaste"
+	actTermSuggest    = "terminalAcceptSuggestion"
 	actClearScreen    = "clearScreen"
 	actReconnect      = "reconnect"
 	actOpenAI         = "openAI"
@@ -47,6 +49,7 @@ const (
 	actCompletePath = "completePath"
 	actLock         = "lockApp"
 	actToggleHidden = "toggleHiddenFiles"
+	actSidebar      = "toggleSidebar"
 )
 
 // tabJumps is how many tabs have a shortcut of their own: the first
@@ -125,6 +128,11 @@ func termClipboardMods(goos string) ui.Modifiers {
 	return ui.Ctrl | ui.Shift
 }
 
+// Super+Right also sends End in EncodeKey on systems that deliver it.
+var suggestionDefaults = [...]keymap.Combo{
+	{Key: ui.KeyRight}, {Key: ui.KeyEnd}, {Mods: ui.Super, Key: ui.KeyRight},
+}
+
 // action is an action with a shortcut: what it is called, its icon in the
 // command palette, and the shortcut it has until one is recorded.
 type action struct {
@@ -149,6 +157,7 @@ var actions = append([]action{
 	{actFind, locales.Messages.Find, icons.Search, keymap.Combo{Mods: appMods, Key: ui.KeyF}, scopeMain},
 	{actTermCopy, locales.Messages.ShortcutTerminalCopy, icons.Copy, keymap.Combo{Mods: termClipboardMods(runtime.GOOS), Key: ui.KeyC}, scopeTerminal},
 	{actTermPaste, locales.Messages.ShortcutTerminalPaste, icons.Paste, keymap.Combo{Mods: termClipboardMods(runtime.GOOS), Key: ui.KeyV}, scopeTerminal},
+	{actTermSuggest, locales.Messages.ShortcutAcceptSuggestion, icons.Completion, suggestionDefaults[0], scopeTerminal},
 	{actClearScreen, locales.Messages.ClearScreen, icons.Clear, keymap.Combo{Mods: clearMods, Key: ui.KeyK}, scopeMain},
 	{actReconnect, locales.Messages.Reconnect, icons.Reconnect, keymap.Combo{Mods: appMods, Key: ui.KeyR}, scopeMain},
 	{actOpenAI, locales.Messages.OpenAIRight, icons.Robot, keymap.Combo{Mods: aiMods, Key: ui.KeyA}, scopeMain},
@@ -158,6 +167,7 @@ var actions = append([]action{
 	{actZoomIn, locales.Messages.ZoomIn, icons.ZoomIn, keymap.Combo{Mods: appMods, Key: ui.KeyEqual}, scopeMain},
 	{actZoomOut, locales.Messages.ZoomOut, icons.ZoomOut, keymap.Combo{Mods: appMods, Key: ui.KeyMinus}, scopeMain},
 	{actZoomReset, locales.Messages.ZoomReset, icons.Reset, keymap.Combo{Mods: appMods, Key: ui.Key0}, scopeMain},
+	{actSidebar, locales.Messages.ToggleSidebar, icons.HideSidebar, keymap.Combo{Mods: aiMods, Key: ui.KeyS}, scopeMain},
 	{actSendBreak, locales.Messages.SendBreak, icons.SendBreak, keymap.Combo{Mods: appMods, Key: ui.KeyB}, scopeMain},
 	{actBroadcast, locales.Messages.Broadcast, icons.Broadcast, keymap.Combo{Mods: aiMods, Key: ui.KeyM}, scopeMain},
 	{actSessionLogs, locales.Messages.SessionLogs, icons.FileText, keymap.Combo{Mods: aiMods, Key: ui.KeyL}, scopeMain},
@@ -180,13 +190,8 @@ func actionOf(id string) (action, bool) {
 // shortcutOf is the shortcut of action id with the shortcuts recorded in
 // custom: its own, unless it has none or one it may not have.
 func shortcutOf(custom map[string]string, id string) keymap.Combo {
-	ac, _ := actionOf(id)
-	if s, ok := custom[id]; ok {
-		if k, ok := keymap.Parse(s); ok && shortcutRule(runtime.GOOS, ac, k) == ruleOK {
-			return k
-		}
-	}
-	return ac.def
+	k, _ := shortcutFor(runtime.GOOS, custom, id)
+	return k
 }
 
 // keyOf is the shortcut of action id.
@@ -199,25 +204,64 @@ func (a *App) bound(id string, e menuEntry) menuEntry {
 	return e
 }
 
-// termShortcutFor is the shortcut of terminal clipboard action id on goos,
-// and whether it came from a valid non-default entry in custom.
-func termShortcutFor(goos string, custom map[string]string, id string) (keymap.Combo, bool) {
-	ac, ok := actionOf(id)
-	if !ok || ac.scope != scopeTerminal {
-		return keymap.Combo{}, false
+// shortcutFor returns the effective shortcut and whether it overrides the
+// default. Recording just → replaces the entire set of suggestion keys.
+func shortcutFor(goos string, custom map[string]string, id string) (keymap.Combo, bool) {
+	ac, _ := actionOf(id)
+	k, changed := ac.binding(goos, custom)
+	if id == actTermSuggest && changed {
+		if clipboard, _ := clipboardAction(goos, custom, k); clipboard != "" {
+			return ac.def, false
+		}
 	}
-	def := keymap.Combo{Mods: termClipboardMods(goos), Key: ac.def.Key}
-	if s, ok := custom[id]; ok {
+	return k, changed
+}
+
+func (ac action) binding(goos string, custom map[string]string) (keymap.Combo, bool) {
+	def := ac.def
+	if ac.id == actTermCopy || ac.id == actTermPaste {
+		def.Mods = termClipboardMods(goos)
+	}
+	if s, ok := custom[ac.id]; ok {
 		if k, ok := keymap.Parse(s); ok && shortcutRule(goos, ac, k) == ruleOK {
-			return k, k != def
+			return k, k != def || ac.id == actTermSuggest
 		}
 	}
 	return def, false
 }
 
+// clipboardAction resolves explicit bindings before aliases, both for
+// terminal input and when checking a suggestion shortcut for conflicts.
+// The second result reports an alias (Ctrl+Insert needs a selection).
+func clipboardAction(goos string, custom map[string]string, k keymap.Combo) (string, bool) {
+	copyAction, _ := actionOf(actTermCopy)
+	pasteAction, _ := actionOf(actTermPaste)
+	copyKey, copyCustom := copyAction.binding(goos, custom)
+	pasteKey, pasteCustom := pasteAction.binding(goos, custom)
+	switch k {
+	case copyKey:
+		return actTermCopy, false
+	case pasteKey:
+		return actTermPaste, false
+	case keymap.Combo{Key: ui.KeyInsert, Mods: ui.Ctrl}:
+		return actTermCopy, true
+	case keymap.Combo{Key: ui.KeyInsert, Mods: ui.Shift}:
+		return actTermPaste, true
+	}
+	if goos == "windows" && k.Mods == ui.Ctrl|ui.Shift {
+		if k.Key == ui.KeyC && !copyCustom {
+			return actTermCopy, true
+		}
+		if k.Key == ui.KeyV && !pasteCustom {
+			return actTermPaste, true
+		}
+	}
+	return "", false
+}
+
 // isAppShortcut reports a key the terminal leaves to the app, with the
 // shortcuts recorded in custom: the main window's actions. Saving is the
-// editor's, so Ctrl+S still reaches the shell; terminal copy and paste are
+// editor's, so Ctrl+S still reaches the shell. Terminal shortcuts are
 // taken by the terminal itself.
 func isAppShortcut(custom map[string]string, k ui.Key, mods ui.Modifiers) bool {
 	for _, ac := range actions {
@@ -293,10 +337,34 @@ func reserved(goos string, scope actionScope) []keymap.Combo {
 	return out
 }
 
+// Only suggestion acceptance can use these keys. Other actions must
+// leave them to focus traversal and text navigation.
+func suggestionOnly(k ui.Key) bool {
+	return k == ui.KeyRight || k == ui.KeyEnd || k == ui.KeyTab
+}
+
+func suggestionRule(goos string, k keymap.Combo) rule {
+	switch {
+	case k.Mods == 0 && (suggestionOnly(k.Key) || k.Key >= ui.KeyF1 && k.Key <= ui.KeyF12):
+		return ruleOK
+	case k.Mods&(ui.Ctrl|ui.Alt|ui.Super) == 0:
+		return ruleMods
+	case k == (keymap.Combo{Key: ui.KeyC, Mods: ui.Ctrl}), slices.Contains(reserved(goos, scopeMain), k):
+		return ruleReserved
+	}
+	return ruleOK
+}
+
 // shortcutRule says whether k may be the shortcut of ac on goos. Its own
 // default always may.
 func shortcutRule(goos string, ac action, k keymap.Combo) rule {
 	if !keymap.Bindable(k.Key) {
+		return ruleKey
+	}
+	if ac.id == actTermSuggest {
+		return suggestionRule(goos, k)
+	}
+	if suggestionOnly(k.Key) {
 		return ruleKey
 	}
 	if ac.scope == scopeTerminal {
@@ -324,7 +392,17 @@ func shortcutRule(goos string, ac action, k keymap.Combo) rule {
 // shortcutProblem is why k cannot be the shortcut of action id, or "".
 func (a *App) shortcutProblem(m locales.Messages, id string, k keymap.Combo) string {
 	ac, _ := actionOf(id)
-	switch shortcutRule(runtime.GOOS, ac, k) {
+	r := shortcutRule(runtime.GOOS, ac, k)
+	if id == actTermSuggest {
+		if clipboard, _ := clipboardAction(runtime.GOOS, a.settings.Shortcuts, k); clipboard != "" {
+			other, _ := actionOf(clipboard)
+			return m.ShortcutTaken(shortcutText(runtime.GOOS, k.Mods, k.Key), other.label(m))
+		}
+		if r == ruleKey || r == ruleMods {
+			return m.ShortcutSuggestionKeys(shortcutText(runtime.GOOS, ui.Super, 0))
+		}
+	}
+	switch r {
 	case ruleKey:
 		return m.ShortcutKeyInvalid()
 	case ruleMods:
@@ -344,15 +422,30 @@ func (a *App) shortcutProblem(m locales.Messages, id string, k keymap.Combo) str
 			return m.ShortcutTaken(shortcutText(runtime.GOOS, k.Mods, k.Key), other.label(m))
 		}
 	}
+	// Restoring a Windows clipboard default also reclaims its shifted key.
+	if k == ac.def && (id == actTermCopy || id == actTermPaste) {
+		suggestion := a.keyOf(actTermSuggest)
+		if clipboard, _ := clipboardAction(runtime.GOOS, nil, suggestion); clipboard == id {
+			return m.ShortcutTaken(shortcutText(runtime.GOOS, suggestion.Mods, suggestion.Key), m.ShortcutAcceptSuggestion())
+		}
+	}
 	return ""
 }
 
-// setShortcut records k as the shortcut of action id; its default
-// forgets the one recorded.
-func (a *App) setShortcut(id string, k keymap.Combo) error {
+// setShortcut records k for id. An empty combo restores all defaults.
+func (a *App) setShortcut(m locales.Messages, id string, k keymap.Combo) error {
+	ac, _ := actionOf(id)
+	reset := k.Key == ui.KeyUnknown
+	target := k
+	if reset {
+		target = ac.def
+	}
+	if problem := a.shortcutProblem(m, id, target); problem != "" {
+		return errors.New(problem)
+	}
 	s := a.settings
 	s.Shortcuts = maps.Clone(s.Shortcuts)
-	if ac, _ := actionOf(id); k == ac.def {
+	if reset || id != actTermSuggest && k == ac.def {
 		delete(s.Shortcuts, id)
 	} else {
 		if s.Shortcuts == nil {
@@ -475,6 +568,12 @@ func (a *App) runAction(id string) {
 		a.askPathList()
 	case actToggleHidden:
 		a.toggleHidden()
+	case actSidebar:
+		// Only the main window has the sidebar, and the settings always
+		// show theirs: elsewhere it would change what cannot be seen.
+		if a.winState == a.main && a.page != pageSettings {
+			a.setSidebarHidden(!a.settings.SidebarHidden)
+		}
 	default:
 		if n := tabNumber(id); n > 0 {
 			a.selectTabNumber(n)

@@ -17,6 +17,15 @@ func (a *App) downloadsDir() string {
 	return defaultDownloadsDir(a.localHome(), systemDir)
 }
 
+// termXferDownloadsDir resolves the default folder for terminal sz and tsz
+// downloads: the terminal-specific override when valid, else downloadsDir.
+func (a *App) termXferDownloadsDir() string {
+	if dir := a.settings.TerminalTransfer.DownloadDir; isDownloadDir(dir) {
+		return dir
+	}
+	return a.downloadsDir()
+}
+
 func defaultDownloadsDir(home, systemDir string) string {
 	if isDownloadDir(systemDir) {
 		return systemDir

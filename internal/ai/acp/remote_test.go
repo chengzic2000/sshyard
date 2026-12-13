@@ -1,18 +1,57 @@
 package acp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Licoy/sshyard/internal/ai/policy"
 
 	sdk "github.com/coder/acp-go-sdk"
 )
+
+type failedRemoteExec struct {
+	exit int
+	out  string
+	err  error
+	runs atomic.Int32
+}
+
+func (e *failedRemoteExec) Run(_ context.Context, _, _ string, stdout, _ io.Writer) (int, error) {
+	e.runs.Add(1)
+	_, _ = io.WriteString(stdout, e.out)
+	return e.exit, e.err
+}
+
+func TestRemoteRunReportsExecutionFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name, out, want string
+		exit            int
+		err             error
+	}{
+		{name: "channel rejected", exit: -1, err: errors.New("ssh: rejected: connect failed (open failed)"), want: "open failed"},
+		{name: "command failed", exit: 2, out: "no such file", want: "no such file"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ex := &failedRemoteExec{exit: tc.exit, out: tc.out, err: tc.err}
+			s := mustStart(t, "mcp-http\n---\n"+`mcp-call remote_run {"command":"ls /missing"}`+"\n", Config{Gate: &fixedGate{run: true}, Exec: ex})
+			if _, err := s.Prompt(t.Context(), "run", nil); err != nil {
+				t.Fatal(err)
+			}
+			d := waitDiag(t, s, "mcp-result")
+			if !strings.Contains(d, `"isError":true`) || !strings.Contains(d, tc.want) || ex.runs.Load() != 1 {
+				t.Fatalf("failure was hidden or retried: runs=%d, %s", ex.runs.Load(), d)
+			}
+		})
+	}
+}
 
 func TestRemoteToolsRunThroughGate(t *testing.T) {
 	files := &memFiles{}

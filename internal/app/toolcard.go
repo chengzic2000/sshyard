@@ -2,6 +2,7 @@ package app
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/Licoy/sshyard/internal/ai/agent"
 	"github.com/Licoy/sshyard/internal/ai/policy"
@@ -12,10 +13,11 @@ import (
 )
 
 // toolCard keeps the operation, approval and execution status visible while
-// command, output and other details stay folded until explicitly opened.
+// risk, command, output and other details stay folded until explicitly
+// opened; a failure's reason also sits beside its remote/local destination.
 func (a *App) toolCard(c *ui.Context, cn *conn, it *aiItem, tok theme.Tokens, m locales.Messages) {
 	card := it.tool
-	ui.Column(c).FillWidth().Radius(theme.RadiusControl).Background(tok.Fill).Border(1, tok.Line).Clip().Children(func() {
+	ui.Column(c).FillWidth().Radius(theme.RadiusControl).Background(tok.Fill).Border(0.5, tok.Line).Clip().Children(func() {
 		ui.Row(c.Key("toolhead")).Padding(theme.Space(1)).Gap(theme.Space(2)).AlignItems(ui.Center).FillWidth().Children(func() {
 			ic, label := icons.Collapse, m.AiToolExpand()
 			if it.open {
@@ -38,6 +40,40 @@ func (a *App) toolCard(c *ui.Context, cn *conn, it *aiItem, tok theme.Tokens, m 
 			a.toolDetails(c.Key("details"), cn, card, tok, m)
 		}
 	})
+}
+
+func toolFailureText(m locales.Messages, card agent.ToolCard) string {
+	if card.Phase != "done" || card.Exit == 0 || card.Status == "cancel" || card.Status == "timeout" {
+		return ""
+	}
+	switch card.Verdict {
+	case "reject", "cancel", "timeout":
+		return ""
+	}
+	if card.Output != "" {
+		return toolOutput(m, card.Output)
+	}
+	return m.AiToolFailureNoDetail()
+}
+
+// toolFailureReason is the one line of a failure the footer shows, the
+// whole of it staying in the output above: the first line saying more
+// than the exit code, shortened.
+func toolFailureReason(text string) string {
+	exit := ""
+	for line := range strings.Lines(text) {
+		line = strings.TrimSpace(line)
+		switch {
+		case line == "":
+		case strings.HasPrefix(line, "exit code: "):
+			if exit == "" {
+				exit = line
+			}
+		default:
+			return clipPreview(line)
+		}
+	}
+	return clipPreview(exit)
 }
 
 func toolName(m locales.Messages, card agent.ToolCard) string {
@@ -92,13 +128,18 @@ func toolStatus(m locales.Messages, card agent.ToolCard, tok theme.Tokens) (stri
 }
 
 func (a *App) toolDetails(c *ui.Context, cn *conn, card agent.ToolCard, tok theme.Tokens, m locales.Messages) {
-	ui.Row(c).Padding(theme.Space(1), theme.Space(2)).Gap(theme.Space(2)).FillWidth().AlignItems(ui.Center).Children(func() {
-		ui.Text(c, riskText(m, card.Risk)).FontSize(theme.Caption).TextColor(riskTint(tok, card.Risk))
-		ui.Spacer(c)
-		if card.Command != "" {
-			a.codeActions(c, cn, card.Command, true, false, m)
-		}
-	})
+	// An ACP agent's own tools are not graded: no risk to show for them.
+	if card.Risk != "" || card.Command != "" {
+		ui.Row(c).Padding(theme.Space(1), theme.Space(2)).Gap(theme.Space(2)).FillWidth().AlignItems(ui.Center).Children(func() {
+			if card.Risk != "" {
+				ui.Text(c, riskText(m, card.Risk)).FontSize(theme.Caption).TextColor(riskTint(tok, card.Risk))
+			}
+			ui.Spacer(c)
+			if card.Command != "" {
+				a.codeActions(c, cn, card.Command, true, false, m)
+			}
+		})
+	}
 	what := card.Command
 	if what == "" {
 		what = card.Path
@@ -127,8 +168,12 @@ func (a *App) toolDetails(c *ui.Context, cn *conn, card agent.ToolCard, tok them
 	if card.Where == string(policy.Local) {
 		where = m.AiWhereLocal()
 	}
+	reason := toolFailureReason(toolFailureText(m, card))
 	ui.Row(c.Key("toolfoot")).Padding(theme.Space(1), theme.Space(2)).Gap(theme.Space(2)).FillWidth().Children(func() {
-		ui.Text(c, where).FontSize(theme.Caption).TextColor(tok.TextMuted).SingleLine().Shrink(1)
+		ui.Text(c, where).FontSize(theme.Caption).TextColor(tok.TextMuted).SingleLine().Shrink(1).Tooltip(where)
+		if reason != "" {
+			ui.Text(c, reason).FontSize(theme.Caption).TextColor(tok.Danger).SingleLine().Shrink(1).MinWidth(0).Tooltip(reason)
+		}
 		if card.Phase == "done" && card.Run {
 			ui.Spacer(c)
 			// What is typed into a terminal has no exit code to show.

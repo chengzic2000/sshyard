@@ -104,7 +104,7 @@ func TestDockerPanel(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	want := []string{"Details", "-", "Start", "Restart", "Pause", "-", "Logs", "Open Shell in Container", "-", "Remove Container"}
+	want := []string{"Details", "-", "Start", "Restart", "Pause", "-", "Logs", "Open Shell in Container", "Browse Files in Container", "-", "Remove Container"}
 	if got := menuOf(a); !slices.Equal(got, want) || a.docker.detailOpen {
 		t.Fatalf("menu %q (details open %v), want %q", got, a.docker.detailOpen, want)
 	}

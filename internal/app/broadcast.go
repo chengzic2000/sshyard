@@ -256,7 +256,10 @@ func (a *App) broadcastSnippet(id string) {
 		a.toast(func(m locales.Messages) ui.Toast { return ui.Toast{Title: snippetErrorText(m, err), Type: "error"} })
 		return
 	}
-	a.broadcastText(content, n.SendEnter, false)
+	a.fillSnippet(n.Name, content, snippetVarsFor{submit: locales.Messages.BroadcastSend}, func(text string) error {
+		a.broadcastText(text, n.SendEnter, false)
+		return nil
+	})
 }
 
 // syncSet are the terminals what is typed goes to while live: the

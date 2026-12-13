@@ -100,7 +100,7 @@ func TestAIPaneAttachments(t *testing.T) {
 	notes := write("notes.txt", []byte("disk is full"))
 	extra := write("extra.md", []byte("# extra"))
 	blob := write("blob.bin", []byte{0, 1, 2, 3})
-	a.p.PickFiles = func(string) ([]string, error) { return []string{shot, notes, extra, blob}, nil }
+	a.p.PickFiles = func(string, ...string) ([]string, error) { return []string{shot, notes, extra, blob}, nil }
 	id, err := a.OpenAI(h.ID, openAt{}, 0)
 	if err != nil {
 		t.Fatal(err)

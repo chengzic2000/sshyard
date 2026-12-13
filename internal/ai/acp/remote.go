@@ -183,14 +183,18 @@ func (s *Session) toolRun(ctx context.Context, raw json.RawMessage) (string, err
 	}
 	if rctx.Err() == context.DeadlineExceeded {
 		fmt.Fprintf(&b, "stopped after %s\n", timeout)
-	} else if err != nil && exit == 1 && total == 0 {
+	} else if err != nil {
 		fmt.Fprintf(&b, "error: %v\n", err)
 	}
 	if truncated {
 		b.WriteString("(output truncated; only the end is kept)\n")
 	}
 	b.WriteString(out)
-	return s.outbound(b.String()), nil
+	text := s.outbound(b.String())
+	if exit != 0 {
+		return "", errors.New(text)
+	}
+	return text, nil
 }
 
 func (s *Session) toolRead(ctx context.Context, raw json.RawMessage) (string, error) {

@@ -17,6 +17,7 @@ import (
 	"github.com/Licoy/sshyard/internal/keymap"
 	"github.com/Licoy/sshyard/internal/session"
 	"github.com/Licoy/sshyard/internal/theme"
+	"github.com/Licoy/sshyard/internal/uploadfilter"
 )
 
 // Settings are the user's preferences.
@@ -52,6 +53,22 @@ type Settings struct {
 	TerminalFontSize    int  `json:"terminalFontSize"`
 	KeepAliveSeconds    int  `json:"keepAliveSeconds"`
 	AutoReconnect       bool `json:"autoReconnect"`
+	// AntiIdle types AntiIdleSend into SSH and Telnet terminals after
+	// AntiIdleSeconds without input, so servers that end idle sessions
+	// keep them; a host may override it (assets.Host.AntiIdle).
+	// AntiIdleSend is written with escapes (ParseIdleSend), "" an Enter.
+	// AntiIdleAnytime sends it whatever runs, except a full-screen
+	// program, instead of only at an empty prompt.
+	AntiIdle        bool   `json:"antiIdle,omitempty"`
+	AntiIdleSeconds int    `json:"antiIdleSeconds"`
+	AntiIdleSend    string `json:"antiIdleSend,omitempty"`
+	AntiIdleAnytime bool   `json:"antiIdleAnytime,omitempty"`
+	// ExitClose is what happens to an SSH or local terminal pane whose
+	// shell exited (never a lost connection): ExitCloseNever (the
+	// default, "") keeps it, ExitCloseSuccess closes it when the shell
+	// exited with 0, ExitCloseAlways closes it whatever the code. A host
+	// may override it (assets.Host.ExitClose).
+	ExitClose string `json:"exitClose,omitempty"`
 	// RDPClient is what opens RDP hosts: "" the app's own desktop pane,
 	// RDPClientSystem the remote desktop client that comes with Windows
 	// (Windows only; elsewhere it is ignored).
@@ -168,6 +185,14 @@ type Settings struct {
 	HideHiddenFiles bool `json:"hideHiddenFiles,omitempty"`
 	// UploadFileMode sets octal permissions for ordinary uploads when nonempty.
 	UploadFileMode string `json:"uploadFileMode,omitempty"`
+	// UploadSystemFiles includes system files when uploading folders.
+	UploadSystemFiles bool `json:"uploadSystemFiles,omitempty"`
+	// UseGitignore applies local .gitignore rules when uploading folders.
+	UseGitignore bool `json:"useGitignore,omitempty"`
+	// UnsafeUploadDir controls uploads and server-to-server copies into
+	// world-writable non-sticky remote folders (such as 0777): ask (the
+	// default), allow or deny.
+	UnsafeUploadDir string `json:"unsafeUploadDir,omitempty"`
 	// FilesDual shows this computer's files beside the server's in a
 	// files pane; off, the default, shows the server's alone. A new pane
 	// follows the last choice.
@@ -195,8 +220,13 @@ type Settings struct {
 	CopyOnSelect bool `json:"copyOnSelect,omitempty"`
 	// TerminalTransfers lets a terminal take ZMODEM (rz, sz) and trzsz
 	// (trz, tsz) transfers its shell starts, each confirmed first. A host
-	// can turn them off for itself.
+	// can turn them off for itself. Kept in sync with TerminalTransfer for
+	// backwards compatibility with older settings files and backups.
 	TerminalTransfers bool `json:"terminalTransfers"`
+	// TerminalTransfer configures terminal-initiated transfers (ZMODEM and
+	// trzsz): per-protocol toggles, drag-and-drop default protocol, upload
+	// arguments and an optional device-local download folder.
+	TerminalTransfer TerminalTransfer `json:"terminalTransfer"`
 	// OSC52Write is whether a remote program may copy to the local
 	// clipboard: allow, ask (the default) or deny.
 	OSC52Write string `json:"osc52Write"`
@@ -299,13 +329,16 @@ type Settings struct {
 	SessionLog SessionLog `json:"sessionLog"`
 }
 
-// File opening and external edit upload policies.
+// File opening, external edit and unsafe upload folder policies.
 const (
 	FileEditorBuiltin  = "builtin"
 	FileEditorSystem   = "system"
 	FileEditorExternal = "external"
 	ExternalUploadAuto = "auto"
 	ExternalUploadAsk  = "ask"
+	UnsafeUploadAsk    = "ask"
+	UnsafeUploadAllow  = "allow"
+	UnsafeUploadDeny   = "deny"
 )
 
 // ExternalEditor is an editor to launch locally, with optional arguments and
@@ -332,6 +365,16 @@ func (s Settings) UploadMode() (fs.FileMode, bool) {
 	return ParseUploadFileMode(s.UploadFileMode)
 }
 
+// EffectiveUnsafeUploadDir returns the upload policy for world-writable
+// non-sticky remote folders, defaulting to UnsafeUploadAsk.
+func (s Settings) EffectiveUnsafeUploadDir() string {
+	switch s.UnsafeUploadDir {
+	case UnsafeUploadAllow, UnsafeUploadDeny:
+		return s.UnsafeUploadDir
+	}
+	return UnsafeUploadAsk
+}
+
 func (s *Settings) normalizeFileEditing() {
 	s.FileEditor = strings.TrimSpace(s.FileEditor)
 	switch s.FileEditor {
@@ -354,6 +397,259 @@ func (s *Settings) normalizeFileEditing() {
 	s.UploadFileMode = strings.TrimSpace(s.UploadFileMode)
 	if _, ok := s.UploadMode(); !ok {
 		s.UploadFileMode = ""
+	}
+	switch s.UnsafeUploadDir = strings.TrimSpace(s.UnsafeUploadDir); s.UnsafeUploadDir {
+	case UnsafeUploadAllow, UnsafeUploadDeny:
+	default:
+		s.UnsafeUploadDir = UnsafeUploadAsk
+	}
+}
+
+// Drag-and-drop terminal upload protocols and default rz flags.
+const (
+	TermDropAsk    = "ask"
+	TermDropZmodem = "zmodem"
+	TermDropTrzsz  = "trzsz"
+	DefaultRzArgs  = "-E"
+)
+
+// What a terminal download (sz, tsz) does: TermDownloadAsk asks where to
+// save each time, TermDownloadDefault saves in the terminal download
+// folder without asking.
+const (
+	TermDownloadAsk     = "ask"
+	TermDownloadDefault = "default"
+)
+
+// TerminalTransfer configures terminal-initiated file transfers (ZMODEM and
+// trzsz).
+type TerminalTransfer struct {
+	// Zmodem and Trzsz toggle each protocol independently; nil follows the
+	// legacy Settings.TerminalTransfers switch.
+	Zmodem *bool `json:"zmodem,omitempty"`
+	Trzsz  *bool `json:"trzsz,omitempty"`
+	// DropProtocol chooses how files dropped on a remote terminal are sent:
+	// TermDropAsk (the default), TermDropZmodem or TermDropTrzsz.
+	DropProtocol string `json:"dropProtocol,omitempty"`
+	// RzArgs are the flags passed to rz when files are dropped.
+	RzArgs string `json:"rzArgs"`
+	// TrzArgs are the flags passed to trz when files are dropped.
+	TrzArgs string `json:"trzArgs,omitempty"`
+	// DownloadDir is this device's download folder for sz and tsz; empty
+	// follows Settings.DownloadDir.
+	DownloadDir string `json:"downloadDir,omitempty"`
+	// DownloadAsk is TermDownloadAsk (the default) or TermDownloadDefault.
+	DownloadAsk string `json:"downloadAsk,omitempty"`
+}
+
+func boolPtr(v bool) *bool { return &v }
+
+// ZmodemEnabled reports whether ZMODEM (rz/sz) terminal transfers are on.
+func (s Settings) ZmodemEnabled() bool {
+	if s.TerminalTransfer.Zmodem != nil {
+		return *s.TerminalTransfer.Zmodem
+	}
+	return s.TerminalTransfers
+}
+
+// TrzszEnabled reports whether trzsz (trz/tsz) terminal transfers are on.
+func (s Settings) TrzszEnabled() bool {
+	if s.TerminalTransfer.Trzsz != nil {
+		return *s.TerminalTransfer.Trzsz
+	}
+	return s.TerminalTransfers
+}
+
+// AnyTerminalTransferEnabled reports whether either ZMODEM or trzsz is on.
+func (s Settings) AnyTerminalTransferEnabled() bool {
+	return s.ZmodemEnabled() || s.TrzszEnabled()
+}
+
+// SetZmodemEnabled sets the ZMODEM protocol toggle independently while
+// preserving the current trzsz state and legacy TerminalTransfers flag.
+func (s *Settings) SetZmodemEnabled(on bool) {
+	trz := s.TrzszEnabled()
+	s.TerminalTransfer.Zmodem = boolPtr(on)
+	s.TerminalTransfer.Trzsz = boolPtr(trz)
+	s.TerminalTransfers = on || trz
+	s.TerminalTransfer.DropProtocol = s.EffectiveDropProtocol()
+}
+
+// SetTrzszEnabled sets the trzsz protocol toggle independently while
+// preserving the current ZMODEM state and legacy TerminalTransfers flag.
+func (s *Settings) SetTrzszEnabled(on bool) {
+	zm := s.ZmodemEnabled()
+	s.TerminalTransfer.Zmodem = boolPtr(zm)
+	s.TerminalTransfer.Trzsz = boolPtr(on)
+	s.TerminalTransfers = zm || on
+	s.TerminalTransfer.DropProtocol = s.EffectiveDropProtocol()
+}
+
+// EffectiveDropProtocol is the active drag-and-drop protocol, falling back to
+// TermDropAsk when unset, unknown or disabled.
+func (s Settings) EffectiveDropProtocol() string {
+	switch s.TerminalTransfer.DropProtocol {
+	case TermDropZmodem:
+		if s.ZmodemEnabled() {
+			return TermDropZmodem
+		}
+	case TermDropTrzsz:
+		if s.TrzszEnabled() {
+			return TermDropTrzsz
+		}
+	}
+	return TermDropAsk
+}
+
+const maxTransferArgsLen = 128
+
+// ParseTransferArgs validates and normalizes CLI flags for rz or trz.
+// A leading command name matching cmd (for example "rz -Ebe") is stripped.
+// Only safe option tokens and option values are accepted so shell metacharacters
+// and control characters can never be injected into a remote terminal.
+func ParseTransferArgs(cmd, raw string) (string, bool) {
+	if len(raw) > maxTransferArgsLen {
+		return "", false
+	}
+	for i := 0; i < len(raw); i++ {
+		if raw[i] < 0x20 || raw[i] == 0x7f {
+			return "", false
+		}
+	}
+	tokens := strings.Fields(raw)
+	if len(tokens) > 0 && cmd != "" && tokens[0] == cmd {
+		tokens = tokens[1:]
+	}
+	if len(tokens) == 0 {
+		return "", true
+	}
+	prevAcceptsVal := false
+	for _, tok := range tokens {
+		if !safeTransferToken(tok) {
+			return "", false
+		}
+		if tok[0] == '-' {
+			if !isTransferFlag(tok) {
+				return "", false
+			}
+			prevAcceptsVal = !strings.ContainsRune(tok, '=')
+			continue
+		}
+		if !prevAcceptsVal || strings.ContainsRune(tok, '=') {
+			return "", false
+		}
+		prevAcceptsVal = false
+	}
+	return strings.Join(tokens, " "), true
+}
+
+func safeTransferToken(tok string) bool {
+	if tok == "" {
+		return false
+	}
+	for i := 0; i < len(tok); i++ {
+		b := tok[i]
+		ok := (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') ||
+			b == '-' || b == '_' || b == '.' || b == '=' || b == '+'
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func isASCIIAlpha(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+}
+
+func isTransferFlag(tok string) bool {
+	if strings.HasPrefix(tok, "--") {
+		name := tok[2:]
+		if eq := strings.IndexByte(name, '='); eq >= 0 {
+			val := name[eq+1:]
+			name = name[:eq]
+			if val == "" || strings.ContainsRune(val, '=') {
+				return false
+			}
+		}
+		return len(name) >= 1 && isASCIIAlpha(name[0])
+	}
+	if len(tok) < 2 || tok[0] != '-' || !isASCIIAlpha(tok[1]) || strings.ContainsRune(tok, '=') {
+		return false
+	}
+	return true
+}
+
+// BuildRzCommand formats the rz command line (without trailing CR) using args.
+func BuildRzCommand(args string) string {
+	clean, ok := ParseTransferArgs("rz", args)
+	if !ok {
+		clean = DefaultRzArgs
+	}
+	if clean == "" {
+		return "rz"
+	}
+	return "rz " + clean
+}
+
+// BuildTrzCommand formats the trz command line (without trailing CR) using args.
+// When dirs is true and args does not already include -d or --directory, -d is
+// added automatically.
+func BuildTrzCommand(args string, dirs bool) string {
+	clean, ok := ParseTransferArgs("trz", args)
+	if !ok {
+		clean = ""
+	}
+	if dirs && !hasTrzDirFlag(clean) {
+		if clean == "" {
+			return "trz -d"
+		}
+		return "trz -d " + clean
+	}
+	if clean == "" {
+		return "trz"
+	}
+	return "trz " + clean
+}
+
+func hasTrzDirFlag(args string) bool {
+	for _, tok := range strings.Fields(args) {
+		if tok == "--directory" {
+			return true
+		}
+		if len(tok) >= 2 && tok[0] == '-' && tok[1] != '-' && !strings.ContainsRune(tok, '=') && strings.ContainsRune(tok[1:], 'd') {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Settings) normalizeTerminalTransfer() {
+	if s.TerminalTransfer.Zmodem != nil {
+		s.TerminalTransfer.Zmodem = boolPtr(*s.TerminalTransfer.Zmodem)
+	}
+	if s.TerminalTransfer.Trzsz != nil {
+		s.TerminalTransfer.Trzsz = boolPtr(*s.TerminalTransfer.Trzsz)
+	}
+	if s.TerminalTransfer.Zmodem != nil || s.TerminalTransfer.Trzsz != nil {
+		s.TerminalTransfers = s.ZmodemEnabled() || s.TrzszEnabled()
+	}
+	s.TerminalTransfer.DropProtocol = s.EffectiveDropProtocol()
+	if clean, ok := ParseTransferArgs("rz", s.TerminalTransfer.RzArgs); ok {
+		s.TerminalTransfer.RzArgs = clean
+	} else {
+		s.TerminalTransfer.RzArgs = DefaultRzArgs
+	}
+	if clean, ok := ParseTransferArgs("trz", s.TerminalTransfer.TrzArgs); ok {
+		s.TerminalTransfer.TrzArgs = clean
+	} else {
+		s.TerminalTransfer.TrzArgs = ""
+	}
+	if s.TerminalTransfer.DownloadDir = strings.TrimSpace(s.TerminalTransfer.DownloadDir); !filepath.IsAbs(s.TerminalTransfer.DownloadDir) {
+		s.TerminalTransfer.DownloadDir = ""
+	}
+	if s.TerminalTransfer.DownloadAsk != TermDownloadDefault {
+		s.TerminalTransfer.DownloadAsk = TermDownloadAsk
 	}
 }
 
@@ -740,6 +1036,15 @@ const (
 	RightClickCopyPaste = "copyPaste"
 )
 
+// What happens to a terminal pane whose shell exited (Settings.ExitClose):
+// it is kept, closed when the shell exited with 0, or closed whatever the
+// code.
+const (
+	ExitCloseNever   = ""
+	ExitCloseSuccess = "success"
+	ExitCloseAlways  = "always"
+)
+
 // The places a files pane opened from a terminal goes: beside it on the
 // right, or under it.
 const (
@@ -855,10 +1160,15 @@ const (
 	CursorUnderline = "underline"
 )
 
+// UploadFilterOptions applies to file-pane and terminal folder uploads.
+func (s Settings) UploadFilterOptions() uploadfilter.Options {
+	return uploadfilter.Options{IgnoreSystemFiles: !s.UploadSystemFiles, UseGitignore: s.UseGitignore}
+}
+
 // Default returns the defaults.
 func Default() Settings {
-	return Settings{Background: DefaultBackground(), Theme: theme.Auto, CloseBehavior: CloseToTray, TrayIcon: TrayIconColor, TrayClick: TrayClickPanel, TrayMaterial: MaterialTranslucent, TrayHeight: DefaultTrayHeight, CheckUpdates: true, UpdateIntervalHours: 1, TerminalFontSize: 13, TerminalLineHeight: 100, TerminalCharWidth: 100, TerminalCursorStyle: CursorBlock, TerminalCursorBlink: true, TerminalScrollOnKey: true, CommandDoneNotify: true, CommandDoneMinSeconds: CommandDoneMinDefault, TerminalCompletion: CompletionInline, KeepAliveSeconds: 30, AutoReconnect: true, ReturnToFolder: true, SidebarWidth: 240, ChromeMaterial: MaterialTranslucent, ContentMaterial: MaterialOpaque, MonospacedOnly: true, TransferConcurrency: 3, KeepAwake: true, OpenConfirmMB: 10, FilesSplit: 50, FilesEdge: FilesRight, TerminalRightClick: RightClickMenu, EditorTreeWidth: 240, TerminalTransfers: true, OSC52Write: OSC52Ask, OSC52MaxBytes: OSC52MaxDefault, OSC52Notify: true, MetricsEnabled: true, MetricsInterval: 2,
-		FileEditor: FileEditorBuiltin, ExternalUpload: ExternalUploadAuto, ExternalNotify: true,
+	return Settings{Background: DefaultBackground(), Theme: theme.Auto, CloseBehavior: CloseToTray, TrayIcon: TrayIconColor, TrayClick: TrayClickPanel, TrayMaterial: MaterialTranslucent, TrayHeight: DefaultTrayHeight, CheckUpdates: true, UpdateIntervalHours: 1, TerminalFontSize: 13, TerminalLineHeight: 100, TerminalCharWidth: 100, TerminalCursorStyle: CursorBlock, TerminalCursorBlink: true, TerminalScrollOnKey: true, CommandDoneNotify: true, CommandDoneMinSeconds: CommandDoneMinDefault, TerminalCompletion: CompletionInline, KeepAliveSeconds: 30, AntiIdleSeconds: AntiIdleDefault, AutoReconnect: true, ReturnToFolder: true, SidebarWidth: 240, ChromeMaterial: MaterialTranslucent, ContentMaterial: MaterialOpaque, MonospacedOnly: true, TransferConcurrency: 3, KeepAwake: true, OpenConfirmMB: 10, FilesSplit: 50, FilesEdge: FilesRight, TerminalRightClick: RightClickMenu, EditorTreeWidth: 240, TerminalTransfers: true, TerminalTransfer: TerminalTransfer{DropProtocol: TermDropAsk, RzArgs: DefaultRzArgs, DownloadAsk: TermDownloadAsk}, OSC52Write: OSC52Ask, OSC52MaxBytes: OSC52MaxDefault, OSC52Notify: true, MetricsEnabled: true, MetricsInterval: 2,
+		FileEditor: FileEditorBuiltin, ExternalUpload: ExternalUploadAuto, ExternalNotify: true, UnsafeUploadDir: UnsafeUploadAsk,
 		AIDefaultAgent: "builtin", AIDefaultMode: "ask", AIReviewStrictness: AIReviewStandard, AIContextLines: 200, AIAuditRetentionDays: 90, AIRequestTimeout: DefaultAIRequestTimeout, AIRedact: true, MCPPort: MCPPortDefault, LocalKeys: true, Highlight: Highlight{On: true}, RenewalNotify: true}
 }
 
@@ -933,6 +1243,12 @@ func (s *Settings) Normalize() {
 	if s.KeepAliveSeconds < 0 || s.KeepAliveSeconds > 600 {
 		s.KeepAliveSeconds = d.KeepAliveSeconds
 	}
+	if !IdleSecondsOK(s.AntiIdleSeconds) {
+		s.AntiIdleSeconds = d.AntiIdleSeconds
+	}
+	if _, err := ParseIdleSend(s.AntiIdleSend); err != nil {
+		s.AntiIdleSend = ""
+	}
 	if s.RDPClient != RDPClientSystem {
 		s.RDPClient = ""
 	}
@@ -979,6 +1295,9 @@ func (s *Settings) Normalize() {
 	if s.EditorTreeWidth < 140 || s.EditorTreeWidth > 600 {
 		s.EditorTreeWidth = d.EditorTreeWidth
 	}
+	if s.ExitClose != ExitCloseSuccess && s.ExitClose != ExitCloseAlways {
+		s.ExitClose = ExitCloseNever
+	}
 	switch s.TerminalRightClick {
 	case RightClickMenu, RightClickPaste, RightClickCopyPaste:
 	default:
@@ -1011,6 +1330,7 @@ func (s *Settings) Normalize() {
 	s.Shortcuts = keys
 	s.normalizeAI(d)
 	s.normalizeBackups()
+	s.normalizeTerminalTransfer()
 	if s.SessionLog.Dir = strings.TrimSpace(s.SessionLog.Dir); !filepath.IsAbs(s.SessionLog.Dir) {
 		s.SessionLog.Dir = ""
 	}
