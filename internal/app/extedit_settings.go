@@ -72,10 +72,16 @@ func (a *App) prefExternal(c *ui.Context, m locales.Messages, tok theme.Tokens, 
 // prefFilesMore are the Files page's rows on what the panes list and
 // what an upload's files get.
 func (a *App) prefFilesMore(c *ui.Context, g *settingsGroup, m locales.Messages, s *settings.Settings, changed *bool) {
-	g.row(m.ShowHiddenFiles(), m.ShowHiddenFilesNote(), func() {
-		on := !s.HideHiddenFiles
-		if formSwitch(c.Key("showhidden"), &on).Label(m.ShowHiddenFiles()).Changed() {
-			s.HideHiddenFiles, *changed = !on, true
+	g.row(m.ShowHiddenLocal(), m.ShowHiddenLocalNote(), func() {
+		on := !s.HideHiddenLocal
+		if formSwitch(c.Key("showhiddenlocal"), &on).Label(m.ShowHiddenLocal()).Changed() {
+			s.HideHiddenLocal, *changed = !on, true
+		}
+	})
+	g.row(m.ShowHiddenRemote(), m.ShowHiddenRemoteNote(), func() {
+		on := !s.HideHiddenRemote
+		if formSwitch(c.Key("showhiddenremote"), &on).Label(m.ShowHiddenRemote()).Changed() {
+			s.HideHiddenRemote, *changed = !on, true
 		}
 	})
 	g.row(m.UploadFileMode(), m.UploadFileModeNote(), func() {

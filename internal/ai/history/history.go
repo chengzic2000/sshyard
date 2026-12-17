@@ -54,6 +54,9 @@ type Conversation struct {
 	Created  time.Time `json:"created"`
 	Updated  time.Time `json:"updated"`
 	Items    []Item    `json:"items"`
+	// CustomModel distinguishes an explicitly chosen unlisted ID from
+	// a previously listed model or the provider's then-default model.
+	CustomModel bool `json:"customModel,omitempty"`
 	// Messages are the built-in agent's, without its system prompt; nil
 	// for an external agent, which keeps its own.
 	Messages []llm.Message `json:"messages,omitempty"`

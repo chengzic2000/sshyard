@@ -106,7 +106,8 @@ func (a *App) saveChat(c *conn) (err error) {
 		return keychain.ErrLocked
 	}
 	conv := history.Conversation{ID: c.ai.conv, Host: c.host.ID, Title: c.ai.title, Agent: c.ai.agent, Provider: c.ai.provider,
-		Model: c.ai.model, Effort: c.ai.effort, Created: c.ai.created, Updated: time.Now(), Messages: c.ai.msgs}
+		Model: c.ai.model, CustomModel: c.ai.customModel, Effort: c.ai.effort,
+		Created: c.ai.created, Updated: time.Now(), Messages: c.ai.msgs}
 	if c.ai.acpSID != "" {
 		conv.ACP = &history.ACPSession{ID: c.ai.acpSID, Agent: c.ai.acpAgent, Cwd: c.ai.acpCwd}
 	}
@@ -295,6 +296,7 @@ func (a *App) OpenChat(paneID int, id string) {
 	}
 	if a.providerByID(conv.Provider) != nil {
 		c.ai.provider, c.ai.model, c.ai.effort = conv.Provider, conv.Model, conv.Effort
+		c.ai.customModel = conv.CustomModel
 	}
 	for _, it := range conv.Items {
 		item := aiItem{kind: it.Kind, text: it.Text}

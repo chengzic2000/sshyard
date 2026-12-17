@@ -284,6 +284,10 @@ var clearMods = func() ui.Modifiers {
 	return ui.Ctrl | ui.Shift | ui.Alt
 }()
 
+// filesZoomMods zoom the files panes' rows, beside the interface's zoom:
+// ⌘⌥ on macOS, Ctrl+Shift+Alt elsewhere.
+var filesZoomMods = appMods | ui.Alt
+
 // saveMods is the modifier of saving in an editor window: Cmd on macOS,
 // Ctrl elsewhere.
 var saveMods = func() ui.Modifiers {

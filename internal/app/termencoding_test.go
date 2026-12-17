@@ -185,7 +185,10 @@ func TestOutputEncodingPaneScope(t *testing.T) {
 		t.Fatal("new terminal inherited another pane's encoding")
 	}
 	a.CloseSession(fresh.id)
+	// Closing the focused tab hands the keyboard to the tab shown next
+	// (refocusAfterClose); the second pane takes it back as a click would.
 	a.ws.Activate(second.id)
+	a.focusReq = second.id
 	tt.Frame()
 	mustClick(t, tt, m.OutputEncodingTip("CP866"))
 	if a.menu.key != key {

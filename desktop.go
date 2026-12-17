@@ -135,6 +135,7 @@ func (d *desktop) activate() {
 }
 
 func (d *desktop) show() {
+	startingHidden = false
 	d.closePanel()
 	d.changingVisibility = true
 	defer func() { d.changingVisibility = false }()
@@ -166,6 +167,12 @@ func (d *desktop) close(e *mygo.CloseEvent) {
 		d.reportTrayError()
 		return
 	}
+	d.hide()
+}
+
+// hide leaves the app in the tray: its windows hidden, out of the Dock or
+// the taskbar.
+func (d *desktop) hide() {
 	d.app.SetMinimized(true)
 	d.changingVisibility = true
 	defer func() { d.changingVisibility = false }()
@@ -179,6 +186,29 @@ func (d *desktop) close(e *mygo.CloseEvent) {
 		d.window.SetSkipTaskbar(true)
 	}
 }
+
+// startInTray hides the windows of a launch the system started at login,
+// unless the user wants the window then or there is no tray to bring it
+// back from. It runs before the app starts.
+func (d *desktop) startInTray(atLogin bool) {
+	if !startsInTray(atLogin, d.app.Settings().LoginShowWindow, d.trayErr == nil) {
+		if atLogin {
+			d.show()
+		}
+		return
+	}
+	startingHidden = true
+	d.hide()
+	d.app.StartInTray()
+}
+
+// startsInTray says whether a launch starts with its windows hidden.
+func startsInTray(atLogin, showWindow, tray bool) bool { return atLogin && !showWindow && tray }
+
+// startingHidden keeps the workspace's windows the layout restores hidden
+// while a launch at login waits in the tray, until the app first shows.
+// Main thread only.
+var startingHidden bool
 
 func (d *desktop) beforeQuit(e *mygo.QuitEvent) {
 	d.closePanel()

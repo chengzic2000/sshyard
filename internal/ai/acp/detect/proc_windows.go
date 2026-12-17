@@ -9,7 +9,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// hideWindow runs background probes without a console window of their own.
-func hideWindow(cmd *exec.Cmd) {
+// HideWindow runs background probes, here and elsewhere, without a console
+// window of their own.
+func HideWindow(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
 }

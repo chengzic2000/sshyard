@@ -4,4 +4,5 @@ package detect
 
 import "os/exec"
 
-func hideWindow(cmd *exec.Cmd) {}
+// HideWindow only matters on Windows, where a probe would open a console.
+func HideWindow(cmd *exec.Cmd) {}

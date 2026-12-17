@@ -103,6 +103,8 @@ func (a *App) prefNow() prefPage {
 func (a *App) openSettings(p prefPage) {
 	a.clearOutputEncodingMenu("")
 	a.main.page, a.pref = pageSettings, p
+	// The login item may have changed in the system's settings.
+	a.login.known = false
 	if a.winState != a.main {
 		// Only the main window shows the settings.
 		a.focusWindow(a.main)
@@ -395,6 +397,7 @@ func (a *App) prefGeneral(c *ui.Context, m locales.Messages, tok theme.Tokens, s
 		})
 	})
 	a.settingsSection(c, tok, icons.AppWindow, m.WindowTraySection(), func(g *settingsGroup) {
+		a.loginPreferences(c, m, g, s, changed)
 		g.row(m.CloseBehavior(), m.CloseBehaviorNote(), func() {
 			cur := m.CloseToTray()
 			if s.CloseBehavior == settings.CloseQuit {

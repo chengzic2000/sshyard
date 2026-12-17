@@ -31,6 +31,8 @@ type Item struct {
 	IsDir bool
 	// Exists says a file is already at Dst (folders merge).
 	Exists bool
+	// Source and Target are the snapshots taken while planning a file.
+	Source, Target Stamp
 }
 
 // PlanUpload lists what uploading the local paths into remoteDir copies:
@@ -86,12 +88,12 @@ func (c *Client) PlanUpload(ctx context.Context, srcs []string, remoteDir string
 				if err != nil {
 					return err
 				}
-				it.Size = fi.Size()
-				_, err = withCtx(ctx, func() (os.FileInfo, error) { return c.c.Lstat(it.Dst) })
-				if cerr := ctx.Err(); cerr != nil {
-					return cerr
+				it.Size, it.Source = fi.Size(), stamp(fi)
+				it.Source.kind |= d.Type() & fs.ModeSymlink
+				if it.Target, err = c.targetStamp(ctx, it.Dst); err != nil {
+					return err
 				}
-				it.Exists = err == nil
+				it.Exists = it.Target.Exists
 			}
 			out = append(out, it)
 			return nil
@@ -159,12 +161,9 @@ const (
 // folder it broke in on), is each folder read whole first.
 func (c *Client) PlanDownload(ctx context.Context, srcs []string, localDir string) ([]Item, []Skip, error) {
 	return c.planRemote(ctx, srcs, planTarget{
-		name: SafeName,
-		dst:  func(rel string) (string, error) { return LocalPath(localDir, rel) },
-		exists: func(p string) (bool, error) {
-			_, err := os.Lstat(p)
-			return err == nil, nil
-		},
+		name:   SafeName,
+		dst:    func(rel string) (string, error) { return LocalPath(localDir, rel) },
+		target: func(p string) (Stamp, error) { return targetStamp(os.Lstat(p)) },
 	})
 }
 
@@ -176,25 +175,19 @@ func (c *Client) PlanDownload(ctx context.Context, srcs []string, localDir strin
 // to may be c itself (another folder of the same server).
 func (c *Client) PlanRelay(ctx context.Context, srcs []string, to *Client, remoteDir string) ([]Item, []Skip, error) {
 	return c.planRemote(ctx, srcs, planTarget{
-		name: RemoteName,
-		dst:  func(rel string) (string, error) { return RemotePath(remoteDir, rel) },
-		exists: func(p string) (bool, error) {
-			_, err := withCtx(ctx, func() (os.FileInfo, error) { return to.c.Lstat(p) })
-			if cerr := ctx.Err(); cerr != nil {
-				return false, cerr
-			}
-			return err == nil, nil
-		},
+		name:   RemoteName,
+		dst:    func(rel string) (string, error) { return RemotePath(remoteDir, rel) },
+		target: func(p string) (Stamp, error) { return to.targetStamp(ctx, p) },
 	})
 }
 
 // planTarget is where a plan of a server's paths copies them to: name
 // checks each name the server sent, dst makes a path below the folder
-// chosen, and exists says something is already at one.
+// chosen, and target checks what is already at that path.
 type planTarget struct {
 	name   func(string) error
 	dst    func(rel string) (string, error)
-	exists func(p string) (bool, error)
+	target func(p string) (Stamp, error)
 }
 
 // planRemote is PlanDownload and PlanRelay, to the target to.
@@ -237,7 +230,8 @@ func (c *Client) planRemote(ctx context.Context, srcs []string, to planTarget) (
 		if err != nil {
 			return fmt.Errorf("sftp: %w", err)
 		}
-		if fi.Mode()&fs.ModeSymlink != 0 {
+		link := fi.Mode() & fs.ModeSymlink
+		if link != 0 {
 			t, err := withCtx(ctx, func() (os.FileInfo, error) { return c.c.Stat(p) })
 			switch {
 			case ctx.Err() != nil:
@@ -253,10 +247,12 @@ func (c *Client) planRemote(ctx context.Context, srcs []string, to planTarget) (
 		}
 		it := Item{Src: p, Dst: dst, Rel: rel, IsDir: fi.IsDir()}
 		if !it.IsDir {
-			it.Size = fi.Size()
-			if it.Exists, err = to.exists(dst); err != nil {
+			it.Size, it.Source = fi.Size(), stamp(fi)
+			it.Source.kind |= link
+			if it.Target, err = to.target(dst); err != nil {
 				return err
 			}
+			it.Exists = it.Target.Exists
 			out = append(out, it)
 			return nil
 		}

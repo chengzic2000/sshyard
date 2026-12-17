@@ -28,6 +28,10 @@ type Settings struct {
 	Language string `json:"language"`
 	// CloseBehavior controls whether closing the main window hides it or quits.
 	CloseBehavior string `json:"closeBehavior"`
+	// LoginShowWindow shows the main window when the system starts the app
+	// as the user logs in; by default it starts in the tray. Whether it
+	// starts at login is the system's (the login items), not a setting.
+	LoginShowWindow bool `json:"loginShowWindow,omitempty"`
 	// RememberLayout restores window geometry and the workspace on next launch.
 	RememberLayout bool `json:"rememberLayout"`
 	// ToolPanes is how the right rail opens its tools: "", the default,
@@ -181,7 +185,13 @@ type Settings struct {
 	ExternalUpload string `json:"externalUpload,omitempty"`
 	// ExternalNotify shows a notice after an external edit is uploaded.
 	ExternalNotify bool `json:"externalNotify"`
-	// HideHiddenFiles hides dotfiles in the files pane.
+	// HideHiddenLocal and HideHiddenRemote hide the hidden files (dotfiles,
+	// and on Windows those marked hidden) of the files panes' local and
+	// remote sides, each on its own.
+	HideHiddenLocal  bool `json:"hideHiddenLocal,omitempty"`
+	HideHiddenRemote bool `json:"hideHiddenRemote,omitempty"`
+	// HideHiddenFiles is the one switch older files kept for both sides;
+	// Normalize moves it into HideHiddenLocal and HideHiddenRemote.
 	HideHiddenFiles bool `json:"hideHiddenFiles,omitempty"`
 	// UploadFileMode sets octal permissions for ordinary uploads when nonempty.
 	UploadFileMode string `json:"uploadFileMode,omitempty"`
@@ -832,6 +842,9 @@ type ACPConfig struct {
 	Command string            `json:"command,omitempty"`
 	Args    []string          `json:"args,omitempty"`
 	Options map[string]string `json:"options,omitempty"`
+	// ModelOptionID identifies the saved model even if an agent stops
+	// offering its selector or changes its ID.
+	ModelOptionID string `json:"modelOptionId,omitempty"`
 }
 
 // SameLaunch says whether two configurations start the same agent the
@@ -1288,6 +1301,9 @@ func (s *Settings) Normalize() {
 	}
 	if s.FilesEdge != FilesBelow {
 		s.FilesEdge = FilesRight
+	}
+	if s.HideHiddenFiles {
+		s.HideHiddenLocal, s.HideHiddenRemote, s.HideHiddenFiles = true, true, false
 	}
 	if s.FilesZoom == 100 || !slices.Contains(FilesZooms, s.FilesZoom) {
 		s.FilesZoom = 0

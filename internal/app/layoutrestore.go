@@ -289,6 +289,7 @@ func (a *App) restoreLayoutNode(n *nodeSnap, mapping map[int]*layout.Node, links
 			c.ai.mode = n.Mode
 		}
 		c.ai.provider, c.ai.model, c.ai.effort = n.Provider, n.Model, n.Effort
+		c.ai.customModel = n.CustomModel
 		links[c.id] = n.Link
 	}
 	p := &layout.Node{ID: a.ws.FreshID(), Item: c.item()}

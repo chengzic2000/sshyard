@@ -6,19 +6,24 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/Licoy/sshyard/internal/ai/audit"
+	"github.com/Licoy/sshyard/internal/ai/remote"
 	"github.com/Licoy/sshyard/internal/session"
 	"github.com/Licoy/sshyard/internal/sshtest"
+	"golang.org/x/crypto/ssh"
 )
 
 // mcpClient calls the endpoint as an agent would.
@@ -59,8 +64,44 @@ func (c *mcpClient) call(name string, args map[string]any) (string, bool) {
 	return text, res["isError"] == true
 }
 
+func startMCPClient(t *testing.T, a *App) *mcpClient {
+	t.Helper()
+	s := a.Settings()
+	s.MCPPort = freePort(t)
+	if err := a.ApplySettings(s); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.setMCP(true); err != nil || a.mcp.srv == nil {
+		t.Fatalf("start: %v %v", err, a.mcp.err)
+	}
+	return &mcpClient{t: t, url: a.mcp.srv.URL(), token: a.mcp.token}
+}
+
+// sshd passes the exec request to the login shell. Even without fish
+// installed, verify neither tool asks that shell to parse the script.
+func mcpLoginShell(t *testing.T) func(ssh.Channel, string) int {
+	t.Helper()
+	fish, err := exec.LookPath("fish")
+	if err != nil && !errors.Is(err, exec.ErrNotFound) {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	return func(ch ssh.Channel, line string) int {
+		if line != "sh -s" {
+			t.Errorf("login shell received %q, want sh -s", line)
+		}
+		cmd := exec.Command("/bin/bash", "-c", line)
+		if fish != "" {
+			cmd = exec.Command(fish, "--no-config", "-c", line)
+		}
+		cmd.Env = append(os.Environ(), "HOME="+home)
+		return shellTrack(ch, cmd, nil)
+	}
+}
+
 func TestMCPConnectAndRun(t *testing.T) {
 	a, tt, srv, h := bashHost(t)
+	srv.Exec = mcpLoginShell(t)
 	h.Group = "prod"
 	if _, err := a.Store().Update(h); err != nil {
 		t.Fatal(err)
@@ -73,15 +114,7 @@ func TestMCPConnectAndRun(t *testing.T) {
 	t.Cleanup(untrusted.Close)
 	stranger := addHost(t, a, untrusted, "stranger", "secret")
 
-	s := a.Settings()
-	s.MCPPort = freePort(t)
-	if err := a.ApplySettings(s); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.setMCP(true); err != nil || a.mcp.srv == nil {
-		t.Fatalf("start: %v %v", err, a.mcp.err)
-	}
-	c := &mcpClient{t: t, url: a.mcp.srv.URL(), token: a.mcp.token}
+	c := startMCPClient(t, a)
 	var seen strings.Builder
 
 	if code, _ := (&mcpClient{t: t, url: c.url, token: "wrong"}).post("tools/list", nil); code != http.StatusUnauthorized {
@@ -138,7 +171,7 @@ func TestMCPConnectAndRun(t *testing.T) {
 		ExitCode int    `json:"exit_code"`
 		Output   string `json:"output"`
 	}
-	if failed || json.Unmarshal([]byte(text), &ran) != nil || ran.ExitCode != 3 || !strings.Contains(ran.Output, "hello") || !strings.Contains(ran.Output, "oops") {
+	if failed || json.Unmarshal([]byte(text), &ran) != nil || ran.ExitCode != 3 || (ran.Output != "hello\noops\n" && ran.Output != "oops\nhello\n") {
 		t.Fatalf("run %v %q", failed, text)
 	}
 	if text, failed := c.call("run_command", map[string]any{"session_id": "nope", "command": "true"}); !failed || !strings.Contains(text, "connect first") {
@@ -154,7 +187,8 @@ func TestMCPConnectAndRun(t *testing.T) {
 	}
 
 	recs, err := audit.New(a.p.DataDir).Read(audit.Filter{Host: h.ID})
-	if err != nil || len(recs) != 2 || recs[0].Verdict != "started" || recs[1].Agent != "mcp" || recs[1].Command != "echo hello; echo oops >&2; exit 3" || recs[1].ExitCode == nil || *recs[1].ExitCode != 3 {
+	if err != nil || len(recs) != 2 || recs[0].Verdict != "started" || recs[1].Agent != "mcp" || recs[1].Command != "echo hello; echo oops >&2; exit 3" ||
+		recs[1].ExitCode == nil || *recs[1].ExitCode != 3 || recs[1].OutputBytes != int64(len(ran.Output)) {
 		t.Fatalf("audit %+v %v", recs, err)
 	}
 
@@ -173,8 +207,8 @@ func TestMCPConnectAndRun(t *testing.T) {
 		_ = json.NewDecoder(resp.Body).Decode(&out)
 		return resp.StatusCode, out
 	}
-	if code, out := api(http.MethodPost, "/api/v1/run_command", `{"session_id":"`+sess.SessionID+`","command":"echo via-api"}`); code != http.StatusOK ||
-		out["result"].(map[string]any)["exit_code"] != float64(0) || !strings.Contains(out["result"].(map[string]any)["output"].(string), "via-api") {
+	if code, out := api(http.MethodPost, "/api/v1/run_command", `{"session_id":"`+sess.SessionID+`","command":"printf '%s' 'via-api $HOME; (hello) \"ok\"'"}`); code != http.StatusOK ||
+		out["result"].(map[string]any)["exit_code"] != float64(0) || out["result"].(map[string]any)["output"] != `via-api $HOME; (hello) "ok"` {
 		t.Fatalf("api run %d %v", code, out)
 	}
 	if code, out := api(http.MethodPost, "/api/v1/connect", `{"host_id":"`+asked.ID+`"}`); code != http.StatusBadRequest || !strings.Contains(out["error"].(string), "refused") {
@@ -220,6 +254,34 @@ func TestMCPConnectAndRun(t *testing.T) {
 	}
 	if _, err := http.Get(c.url); err == nil {
 		t.Fatal("still listening")
+	}
+}
+
+func TestMCPRunUnconfirmedStart(t *testing.T) {
+	a, _, srv, h := bashHost(t)
+	const diagnostic = "fish: syntax error"
+	var attempts atomic.Int32
+	srv.Exec = func(ch ssh.Channel, _ string) int {
+		attempts.Add(1)
+		if _, err := io.Copy(io.Discard, ch); err != nil {
+			t.Error(err)
+		}
+		if _, err := io.WriteString(ch.Stderr(), diagnostic); err != nil {
+			t.Error(err)
+		}
+		return 0 // The login shell rejected the script but reported success.
+	}
+	c := startMCPClient(t, a)
+	defer func() { a.stopMCP(); a.waitMCP() }()
+	id := connectMCPTest(t, a, h)
+	text, failed := c.call("run_command", map[string]any{"session_id": id, "command": "echo hello"})
+	if !failed || !strings.Contains(text, remote.ErrStartUnconfirmed.Error()) || !strings.Contains(text, diagnostic) || attempts.Load() != 1 {
+		t.Fatalf("run failed=%v attempts=%d result=%q", failed, attempts.Load(), text)
+	}
+	recs, err := audit.New(a.p.DataDir).Read(audit.Filter{Host: h.ID})
+	if err != nil || len(recs) != 2 || recs[0].Verdict != "started" || recs[1].Verdict != "failed" ||
+		recs[1].ExitCode == nil || *recs[1].ExitCode != 1 || recs[1].OutputBytes != int64(len(diagnostic)) {
+		t.Fatalf("audit %+v %v", recs, err)
 	}
 }
 

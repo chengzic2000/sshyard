@@ -142,6 +142,11 @@ type Platform struct {
 	// Relaunch quits the app and starts it again, unless the quit is
 	// cancelled; nil can't.
 	Relaunch func()
+	// OpenAtLogin reports whether the system starts the app as the user
+	// logs in, and SetOpenAtLogin changes it; both run on the UI thread.
+	// nil SetOpenAtLogin can't.
+	OpenAtLogin    func() bool
+	SetOpenAtLogin func(bool) error
 }
 
 // WindowSpec is a window the app opens beside the main one.
@@ -705,6 +710,8 @@ type App struct {
 	// owns this state.
 	launchActions []func()
 	launchReady   bool
+	// login is the start at login (login.go).
+	login loginState
 	// logs is the session logs pane's.
 	logs logsState
 	// toolNames are what the tool panes are called, in the language of
@@ -972,7 +979,7 @@ func (a *App) ApplySettings(s settings.Settings) error {
 	}
 	concurrencyChanged := s.TransferConcurrency != old.TransferConcurrency
 	uploadModeChanged := s.UploadFileMode != old.UploadFileMode
-	hiddenChanged := s.HideHiddenFiles != old.HideHiddenFiles
+	hiddenChanged := s.HideHiddenLocal != old.HideHiddenLocal || s.HideHiddenRemote != old.HideHiddenRemote
 	if concurrencyChanged || uploadModeChanged || hiddenChanged {
 		for _, c := range a.conns {
 			if c.fs == nil {
@@ -985,8 +992,8 @@ func (a *App) ApplySettings(s settings.Settings) error {
 				c.fs.transfers.SetUploadMode(s.UploadMode())
 			}
 			if hiddenChanged {
-				c.fs.remote.setShowHidden(!s.HideHiddenFiles)
-				c.fs.local.setShowHidden(!s.HideHiddenFiles)
+				c.fs.remote.setShowHidden(!s.HideHiddenRemote)
+				c.fs.local.setShowHidden(!s.HideHiddenLocal)
 			}
 		}
 	}
@@ -1029,6 +1036,10 @@ func (a *App) Start() {
 	}
 	if !a.ready() {
 		a.unlock.modal = true
+		if a.login.inTray {
+			// What keeps the app from starting is in its window.
+			a.activateMainWindow()
+		}
 		return
 	}
 	a.startIndependent()
@@ -1779,10 +1790,13 @@ func (a *App) finishCloseSession(c *conn) {
 	a.keepRailWidth(c)
 	t, _ := a.ws.Locate(id)
 	active := t != nil && t == a.ws.ActiveTab()
+	held := active && t.Focused().ID == id
 	a.ws.Close(id)
 	delete(a.conns, id)
 	if c.kind == layout.Files && active && a.ws.ActiveTab() == t {
 		a.focusFirstTerminal(t)
+	} else if held {
+		a.refocusAfterClose(t)
 	}
 	if c.kind == layout.Broadcast {
 		// Typing goes to several terminals only while the pane shows.
@@ -1821,6 +1835,23 @@ func (a *App) focusFirstTerminal(t *layout.Tab) {
 	}
 	t.Focus = first.ID
 	a.focusReq = first.Item.ID
+}
+
+// refocusAfterClose passes the keyboard on once the focused pane of the
+// shown tab t closed, so typing goes on without a click: in t, to its
+// terminal opened first unless t already falls back on a terminal; with
+// t gone, to the focused pane of the tab shown in its place.
+func (a *App) refocusAfterClose(t *layout.Tab) {
+	nt := a.ws.ActiveTab()
+	if nt == nil {
+		return
+	}
+	if nt == t {
+		if c := a.conns[t.Focused().ID]; c == nil || c.kind != layout.Terminal {
+			a.focusFirstTerminal(t)
+		}
+	}
+	a.focusReq = nt.Focused().ID
 }
 
 // releaseTermNo forgets a host's pane numbers once its last terminal

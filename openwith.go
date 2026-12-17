@@ -72,6 +72,7 @@ func openWindow(s app.WindowSpec) app.Window {
 			// As the main window (main.go).
 			opts.MinWidth, opts.MinHeight = 640, 420
 			applyWorkspaceChrome(&opts, windowFrameless())
+			opts.Hidden = startingHidden
 		}
 		w = mygo.NewWindow(opts)
 		rememberWindow(w, s.StateKey)

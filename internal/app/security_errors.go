@@ -15,7 +15,12 @@ func securityErrorText(m locales.Messages, err error) string {
 	if err == nil {
 		return ""
 	}
-	for _, known := range []error{sftpsvc.ErrReadLimit, sftpsvc.ErrUnsafePath, sftpsvc.ErrUnsafeDestination, sftpsvc.ErrPartChanged, sftpsvc.ErrOperationsBusy, sftpsvc.ErrUnsafeRemoteName, sftpsvc.ErrIntoItself, netproxy.ErrClientLimit, netproxy.ErrHandshakeTooLarge} {
+	for _, known := range []error{
+		sftpsvc.ErrPlanChanged, sftpsvc.ErrPlanTooDeep, sftpsvc.ErrPlanTooLarge, sftpsvc.ErrPlanLoop,
+		sftpsvc.ErrReadLimit, sftpsvc.ErrUnsafePath, sftpsvc.ErrUnsafeDestination, sftpsvc.ErrPartChanged,
+		sftpsvc.ErrOperationsBusy, sftpsvc.ErrUnsafeRemoteName, sftpsvc.ErrIntoItself,
+		netproxy.ErrClientLimit, netproxy.ErrHandshakeTooLarge,
+	} {
 		if errors.Is(err, known) {
 			return securityText(m, known.Error())
 		}
@@ -27,6 +32,12 @@ func securityErrorText(m locales.Messages, err error) string {
 // package's own repeated wrapper prefix; file contents are never rewritten.
 func securityText(m locales.Messages, s string) string {
 	switch s {
+	case sftpsvc.ErrPlanTooDeep.Error():
+		return m.ErrPlanTooDeep()
+	case sftpsvc.ErrPlanTooLarge.Error():
+		return m.ErrPlanTooLarge()
+	case sftpsvc.ErrPlanLoop.Error():
+		return m.ErrPlanLoop()
 	case "ai.command_output_limit":
 		return m.AiCommandOutputLimit()
 	case netproxy.ErrClientLimit.Error():
@@ -42,6 +53,8 @@ func securityText(m locales.Messages, s string) string {
 		raw = strings.TrimPrefix(raw, "sftp: ")
 	}
 	switch raw {
+	case strings.TrimPrefix(sftpsvc.ErrPlanChanged.Error(), "sftp: "):
+		return m.ErrPlanChanged()
 	case "file exceeds read limit":
 		return m.SecuritySftpReadLimit()
 	case "symbolic link or unsafe path is not allowed":

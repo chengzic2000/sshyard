@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"os"
 	"reflect"
 	"strconv"
 	"sync/atomic"
@@ -169,11 +170,12 @@ func TestACPSheetCustomCommands(t *testing.T) {
 
 func TestACPDetectedAgentNamesPane(t *testing.T) {
 	scans, _ := fakeACPScan(t, testGrok)
+	fakeACPProbe(t, nil)
 	a, tt := newTestApp(t)
 	h := savedHost(t, a, "agent", "127.0.0.1")
 	s := a.Settings()
 	s.AIDefaultAgent = "acp:grok"
-	s.AIACPAgents = []settings.ACPConfig{{Command: "/opt/x-acp"}, {ID: "grok", Agent: "grok", Command: testGrok.Command, Args: testGrok.Args}}
+	s.AIACPAgents = []settings.ACPConfig{{Command: "/opt/x-acp"}, {ID: "grok", Agent: "grok", Command: os.DevNull, Args: testGrok.Args}}
 	if err := a.ApplySettings(s); err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +211,7 @@ func TestACPModelAndThinkingChips(t *testing.T) {
 	m := locales.In("en")
 	s := a.Settings()
 	s.AIDefaultAgent = "acp:claude"
-	s.AIACPAgents = []settings.ACPConfig{{ID: "claude", Agent: "claude", Command: "/opt/claude-acp"}}
+	s.AIACPAgents = []settings.ACPConfig{{ID: "claude", Agent: "claude", Command: os.DevNull}}
 	if err := a.ApplySettings(s); err != nil {
 		t.Fatal(err)
 	}
@@ -219,9 +221,11 @@ func TestACPModelAndThinkingChips(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	mustFind(t, tt, m.AiACPAgentDefault())
-	if tt.HasText(m.AiThinkingLevel()) || probes.Load() != 0 {
-		t.Fatal("selectors shown or asked before the menu opened")
+	a.waitACP()
+	tt.Frame()
+	got, _ := a.acpOptions(a.conns[id], s.AIACPAgents[0])
+	if probes.Load() != 1 || !reflect.DeepEqual(got, opts) {
+		t.Fatalf("before opening the model menu: probes %d, options %+v", probes.Load(), got)
 	}
 	a.menu = dropMenu{key: "acpmodel:" + strconv.Itoa(id), sub: -1}
 	tt.Frame()

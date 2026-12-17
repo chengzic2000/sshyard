@@ -409,7 +409,11 @@ func (a *App) driveTable(c *ui.Context, cn *conn, m locales.Messages, tok theme.
 			c.Invalidate()
 		}
 	}
+	zoomInput := a.filesZoomInput(cn.fs)
 	tb.HandleInput(func(ev ui.InputEvent) bool {
+		if zoomInput(ev) {
+			return true
+		}
 		if ev.Kind != ui.InputPointerDown || ev.Button != 1 {
 			return false
 		}

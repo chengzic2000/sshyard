@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net"
 	"net/url"
 	"os"
 	"os/exec"
@@ -21,6 +22,7 @@ import (
 	"github.com/Licoy/sshyard/internal/ai/policy"
 	"github.com/Licoy/sshyard/internal/ai/remote"
 	"github.com/Licoy/sshyard/internal/session"
+	"github.com/Licoy/sshyard/internal/settings"
 )
 
 // acpRuntime owns only this pane's process, SFTP subsystem and pool reference
@@ -41,6 +43,11 @@ type acpRuntime struct {
 	// resources have been closed.
 	gone     chan struct{}
 	closeErr error
+	draft    *acpDraft // UI thread only, until the prompt is ready to submit
+
+	// UI thread only. Other panes can change the agent's defaults.
+	config   settings.ACPConfig
+	changing bool
 }
 
 type acpFailure struct {
@@ -147,8 +154,14 @@ func (a *App) waitACP() {
 
 func (r *acpRuntime) start(ctx context.Context, a *App, cfg session.Config, key, agent string, options acp.Config) error {
 	locateACP(ctx, agent, &options)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	client, release, err := a.pool.Acquire(ctx, key, cfg)
 	if err != nil {
+		if cancelledSSHHandshake(ctx, err) {
+			return ctx.Err()
+		}
 		return &acpFailure{"host", err}
 	}
 	r.release = release
@@ -214,6 +227,10 @@ func (a *App) sendACP(c *conn, text string, files []*aiAttach) {
 		return
 	}
 	a.refreshMode(c)
+	if err := state.acp.checkAttachments(files); err != nil {
+		state.items = append(state.items, aiItem{kind: "err", text: aiErrText(err)})
+		return
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	r := c.ai.acp
 	fresh := r == nil
@@ -232,6 +249,8 @@ func (a *App) sendACP(c *conn, text string, files []*aiAttach) {
 		earlier = acpTranscript(c.ai.items, replayMax)
 		a.acpWG.Add(1)
 		r = &acpRuntime{ready: make(chan struct{}), done: a.acpWG.Done, gone: make(chan struct{})}
+		r.config = acpCfg
+		r.config.Options = maps.Clone(acpCfg.Options)
 		c.ai.acpLast = r
 		c.ai.acp = r
 		c.ai.acpOpts = nil
@@ -245,11 +264,12 @@ func (a *App) sendACP(c *conn, text string, files []*aiAttach) {
 		gate = a.aiGate(c)
 	}
 	agentID := acpCfg.Agent
-	options := acp.Config{Command: acpCfg.Command, Args: append([]string(nil), acpCfg.Args...), Type: detect.Type(agentID), Gate: gate, Redact: a.settings.AIRedact, Resume: resume}
-	prefer := maps.Clone(acpCfg.Options)
+	options := acp.Config{Command: acpCfg.Command, Args: append([]string(nil), acpCfg.Args...), Type: detect.Type(agentID), Gate: gate, Redact: a.settings.AIRedact, Resume: resume, ModelOptionID: acpCfg.ModelOptionID}
+	prefer := r.config.Options
 	id := c.id
 	c.ai.turn++
 	turn := c.ai.turn
+	options.BeforePrompt = a.beforeACPPrompt(c, r)
 	options.OnUpdate = func(update acp.Update) {
 		a.post(func() {
 			current := a.conns[id]
@@ -267,17 +287,14 @@ func (a *App) sendACP(c *conn, text string, files []*aiAttach) {
 		resources = append(resources, acp.Resource{URI: "sshyard://terminal", Text: agent.WrapUntrusted("terminal", terminal)})
 	}
 	for i, f := range files {
+		uri := "sshyard://attachment/" + strconv.Itoa(i+1) + "/" + url.PathEscape(f.name)
 		if f.text() {
-			uri := "sshyard://attachment/" + strconv.Itoa(i+1) + "/" + url.PathEscape(f.name)
 			resources = append(resources, acp.Resource{URI: uri, Text: agent.WrapUntrusted("file "+f.name, string(f.data))})
+		} else {
+			resources = append(resources, acp.Resource{URI: uri, MIME: f.mime, Data: f.data})
 		}
 	}
-	c.ai.items = append(c.ai.items, aiItem{kind: "user", text: text, files: files})
-	c.ai.turnStart = len(c.ai.items)
-	c.ai.input = ""
-	c.ai.attach = nil
-	c.ai.task = text
-	c.ai.gen++
+	r.takeDraft(state, text)
 	c.ai.running = true
 	c.ai.paused = false
 	c.ai.cancel = cancel
@@ -298,13 +315,13 @@ func (a *App) sendACP(c *conn, text string, files []*aiAttach) {
 			if err == nil {
 				err = r.start(ctx, a, cfg, key, agentID, options)
 			}
-			close(r.ready)
 			if err == nil && earlier != "" && !r.session.Resumed() {
 				resources = append([]acp.Resource{{URI: "sshyard://conversation", Text: earlier}}, resources...)
 			}
 			if err == nil {
-				// A choice that fails to apply leaves the agent's own value.
-				_ = r.session.Prefer(ctx, prefer)
+				setup, stop := context.WithTimeout(ctx, acpOptionTimeout)
+				err = acpOptionError(r.session.Prefer(setup, prefer))
+				stop()
 				opts := r.session.Options()
 				a.post(func() {
 					if current := a.conns[id]; current == c && current.ai == state && state.acp == r {
@@ -312,19 +329,25 @@ func (a *App) sendACP(c *conn, text string, files []*aiAttach) {
 					}
 				})
 			}
+			// Let cancelled setup requests finish before Close tears
+			// down their connection and turns cancellation into EOF.
+			close(r.ready)
+		}
+		if err == nil && !fresh {
+			err = acpOptionError(r.session.ConfirmModel())
 		}
 		if err == nil {
 			r.runner.BeginTurn()
 			var reason string
 			reason, err = r.session.Prompt(ctx, text, resources)
+			if errors.Is(err, acp.ErrModel) {
+				err = acpOptionError(err)
+			}
 			if err == nil && reason != "end_turn" {
 				err = &acpFailure{"incomplete", errors.New("agent did not finish the turn")}
 			}
 			if err != nil && ctx.Err() == nil {
-				var failure *acpFailure
-				if !errors.As(err, &failure) {
-					err = &acpFailure{"session", err}
-				}
+				err = acpPromptFailure(err)
 			}
 		}
 		r.mu.Lock()
@@ -362,11 +385,15 @@ func (a *App) sendACP(c *conn, text string, files []*aiAttach) {
 			if closing && current.ai.acp == r {
 				current.ai.acp = nil
 			}
-			if sid != "" {
+			if r.draft != nil {
+				r.restoreDraft(state)
+				if onlyAICancellation(err) {
+					// There is no submitted turn to mark interrupted.
+					state.interrupting = false
+				}
+			} else if sid != "" {
 				current.ai.acpSID, current.ai.acpAgent, current.ai.acpCwd = sid, backend, sandbox
 			}
-			// The built-in agent's messages no longer hold all of it.
-			current.ai.msgs = nil
 			a.onAIDone(id, err)
 		})
 	}()
@@ -434,7 +461,9 @@ func (a *App) onACPUpdate(c *conn, u acp.Update) {
 		}
 		a.onAIEvent(c.id, agent.Event{Kind: agent.EventTool, Tool: &card})
 	case "config":
-		a.setACPOptions(c, u.Options)
+		if !c.ai.acpChanging() {
+			a.setACPOptions(c, u.Options)
+		}
 	case "warning":
 		c.ai.items = append(c.ai.items, aiItem{kind: "err", text: "acp-warning"})
 	case "notice":
@@ -452,6 +481,9 @@ func (a *App) setAIAgent(c *conn, backend string) {
 		return
 	}
 	a.invalidateAI(c)
+	if r := c.ai.acpLast; r != nil && r.draft != nil {
+		r.restoreDraft(c.ai)
+	}
 	c.ai.turn++
 	c.ai.running = false
 	c.ai.cancel = nil
@@ -463,18 +495,35 @@ func (a *App) setAIAgent(c *conn, backend string) {
 	a.saveLayout()
 }
 
+// Cancelling an in-flight SSH handshake closes the socket. dialHop wraps
+// that read with a timeout and, before the greeting, ErrNoBanner. Accept
+// this combination only before acquiring the connection.
+func cancelledSSHHandshake(ctx context.Context, err error) bool {
+	return ctx.Err() == context.Canceled && errors.Is(err, context.DeadlineExceeded) &&
+		errors.Is(err, net.ErrClosed) && onlyCancelCauses(err, true)
+}
+
 // A cancellation can also carry a failed remote cleanup; keep that failure visible
 func onlyAICancellation(err error) bool {
+	return onlyCancelCauses(err, false)
+}
+
+func onlyCancelCauses(err error, handshake bool) bool {
 	if many, ok := err.(interface{ Unwrap() []error }); ok {
 		for _, cause := range many.Unwrap() {
-			if !onlyAICancellation(cause) {
+			if !onlyCancelCauses(cause, handshake) {
 				return false
 			}
 		}
 		return true
 	}
 	if cause := errors.Unwrap(err); cause != nil {
-		return onlyAICancellation(cause)
+		return onlyCancelCauses(cause, handshake)
 	}
-	return err == context.Canceled || err == context.DeadlineExceeded
+	if handshake && (err == session.ErrNoBanner || err == net.ErrClosed) {
+		return true
+	}
+	// A cancelled network dial reports a leaf matching context.Canceled
+	// through Is. Joined cleanup failures must still pass individually.
+	return errors.Is(err, context.Canceled) || err == context.DeadlineExceeded
 }

@@ -39,6 +39,9 @@ const (
 	actZoomIn         = "zoomIn"
 	actZoomOut        = "zoomOut"
 	actZoomReset      = "zoomReset"
+	actFilesZoomIn    = "filesZoomIn"
+	actFilesZoomOut   = "filesZoomOut"
+	actFilesZoomReset = "filesZoomReset"
 	actSendBreak      = "sendBreak"
 	actBroadcast      = "broadcast"
 	actSessionLogs    = "sessionLogs"
@@ -167,6 +170,9 @@ var actions = append([]action{
 	{actZoomIn, locales.Messages.ZoomIn, icons.ZoomIn, keymap.Combo{Mods: appMods, Key: ui.KeyEqual}, scopeMain},
 	{actZoomOut, locales.Messages.ZoomOut, icons.ZoomOut, keymap.Combo{Mods: appMods, Key: ui.KeyMinus}, scopeMain},
 	{actZoomReset, locales.Messages.ZoomReset, icons.Reset, keymap.Combo{Mods: appMods, Key: ui.Key0}, scopeMain},
+	{actFilesZoomIn, locales.Messages.FilesZoomIn, icons.ZoomIn, keymap.Combo{Mods: filesZoomMods, Key: ui.KeyEqual}, scopeMain},
+	{actFilesZoomOut, locales.Messages.FilesZoomOut, icons.ZoomOut, keymap.Combo{Mods: filesZoomMods, Key: ui.KeyMinus}, scopeMain},
+	{actFilesZoomReset, locales.Messages.FilesZoomReset, icons.Reset, keymap.Combo{Mods: filesZoomMods, Key: ui.Key0}, scopeMain},
 	{actSidebar, locales.Messages.ToggleSidebar, icons.HideSidebar, keymap.Combo{Mods: aiMods, Key: ui.KeyS}, scopeMain},
 	{actSendBreak, locales.Messages.SendBreak, icons.SendBreak, keymap.Combo{Mods: appMods, Key: ui.KeyB}, scopeMain},
 	{actBroadcast, locales.Messages.Broadcast, icons.Broadcast, keymap.Combo{Mods: aiMods, Key: ui.KeyM}, scopeMain},
@@ -554,6 +560,12 @@ func (a *App) runAction(id string) {
 		a.stepZoom(-1)
 	case actZoomReset:
 		a.stepZoom(0)
+	case actFilesZoomIn:
+		a.stepFilesZoom(1)
+	case actFilesZoomOut:
+		a.stepFilesZoom(-1)
+	case actFilesZoomReset:
+		a.stepFilesZoom(0)
 	case actSendBreak:
 		if cn := a.focused(); a.page == pageWorkspace && cn != nil {
 			a.sendBreak(cn)
@@ -567,7 +579,7 @@ func (a *App) runAction(id string) {
 	case actCompletePath:
 		a.askPathList()
 	case actToggleHidden:
-		a.toggleHidden()
+		a.toggleHiddenHere()
 	case actSidebar:
 		// Only the main window has the sidebar, and the settings always
 		// show theirs: elsewhere it would change what cannot be seen.

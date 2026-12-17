@@ -79,6 +79,29 @@ func TestExecStdin(t *testing.T) {
 	}
 }
 
+func TestExecScriptStarted(t *testing.T) {
+	srv := server(t)
+	srv.Exec = func(ch ssh.Channel, cmd string) int {
+		if cmd != "sh -s" {
+			t.Errorf("login shell received %q", cmd)
+		}
+		if _, err := io.Copy(ch, ch); err != nil {
+			t.Errorf("stdin: %v", err)
+			return 1
+		}
+		return 0
+	}
+	script := "printf 'hello, %s' \"$USER\"\nexit 0\n"
+	var started bool
+	var out bytes.Buffer
+	err := ExecScriptStarted(t.Context(), dialClient(t, srv), script, &out, nil, func(s *ssh.Session) {
+		started = s != nil
+	})
+	if err != nil || !started || out.String() != script {
+		t.Fatalf("err %v started %v stdin %q", err, started, &out)
+	}
+}
+
 func TestExecStdinReadError(t *testing.T) {
 	srv := server(t)
 	srv.Exec = func(ch ssh.Channel, cmd string) int {

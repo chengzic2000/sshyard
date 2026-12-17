@@ -306,7 +306,16 @@ func TestOpenWithDefaultApp(t *testing.T) {
 	a.p.OpenWith = func(p, title string) error { mu.Lock(); chosen = append(chosen, p+"|"+title); mu.Unlock(); return nil }
 	a.p.CacheDir = filepath.Join(t.TempDir(), "cache")
 	a.settings.ExternalUpload = settings.ExternalUploadAsk
-	count := func(s *[]string) int { mu.Lock(); defer mu.Unlock(); return len(*s) }
+	launched := func(calls *[]string) bool {
+		for _, ed := range fc.fs.edits {
+			if ed.launching {
+				return false
+			}
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		return len(*calls) == 1
+	}
 	file := filepath.Join(root, "conf.ini")
 	write(t, file, "a=1\n")
 	write(t, filepath.Join(root, "doc.pdf"), "%PDF-1.4")
@@ -316,8 +325,10 @@ func TestOpenWithDefaultApp(t *testing.T) {
 	if err := chooseMenu(a, tt, "Open With Default App"); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, tt, "opened", func() bool { return count(&opened) == 1 })
+	waitFor(t, tt, "opened", func() bool { return launched(&opened) })
+	mu.Lock()
 	local := opened[0]
+	mu.Unlock()
 	if pane := filepath.Base(filepath.Dir(filepath.Dir(local))); !strings.HasPrefix(pane, strconv.Itoa(os.Getpid())+"-") {
 		t.Errorf("pane folder %q not named for the process", pane)
 	}
@@ -344,26 +355,30 @@ func TestOpenWithDefaultApp(t *testing.T) {
 	if ed := byCopy(); ed == nil || path.Base(ed.remote) != "conf.ini" || ed.state != extWatching {
 		t.Fatalf("default app opened an untracked copy: %+v", ed)
 	}
-	// Saving it there waits for approval before uploading.
-	write(t, local, "a=222\n")
-	if len(fc.fs.extUnsynced()) != 1 {
-		t.Fatal("the new save was absent from the close check")
-	}
-	if read(file) != "a=1\n" {
-		t.Fatalf("uploaded %q", read(file))
-	}
 
-	// A document asks how to open it; its default app, or one chosen.
+	// Choose the PDF's app before saving conf.ini can open an upload prompt.
 	mustClick(t, tt, "doc.pdf")
 	mustClick(t, tt, "doc.pdf")
 	waitFor(t, tt, "open with", func() bool { return tt.HasText("Open “doc.pdf”") })
 	mustClick(t, tt, "Choose App…")
-	waitFor(t, tt, "chosen", func() bool { return count(&chosen) == 1 })
-	if p, title, _ := strings.Cut(chosen[0], "|"); filepath.Base(p) != "doc.pdf" || read(p) != "%PDF-1.4" || title != "Choose an App to Open “doc.pdf”" {
-		t.Fatalf("chose for %q", chosen[0])
+	waitFor(t, tt, "chosen", func() bool { return launched(&chosen) })
+	mu.Lock()
+	choice, opens := chosen[0], len(opened)
+	mu.Unlock()
+	if p, title, _ := strings.Cut(choice, "|"); filepath.Base(p) != "doc.pdf" || read(p) != "%PDF-1.4" || title != "Choose an App to Open “doc.pdf”" {
+		t.Fatalf("chose for %q", choice)
 	}
-	if count(&opened) != 1 {
+	if opens != 1 {
 		t.Fatal("the default app opened it too")
+	}
+
+	// Only the edited conf.ini copy needs approval before uploading.
+	write(t, local, "a=222\n")
+	if pending := fc.fs.extUnsynced(); len(pending) != 1 || pending[0].local != local {
+		t.Fatal("the new save was absent from the close check")
+	}
+	if read(file) != "a=1\n" {
+		t.Fatalf("uploaded %q", read(file))
 	}
 	// Return the local copy to its original contents before closing.
 	write(t, local, "a=1\n")

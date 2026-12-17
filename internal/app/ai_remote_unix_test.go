@@ -3,6 +3,7 @@
 package app
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -111,7 +112,7 @@ func TestStopKillsRemoteSleep(t *testing.T) {
 	a, tt, srv, h := bashHost(t)
 	var mu sync.Mutex
 	var pids []int
-	srv.Exec = trackExec(&mu, &pids)
+	srv.Exec = trackExec(t, &mu, &pids)
 	t.Cleanup(func() {
 		mu.Lock()
 		defer mu.Unlock()
@@ -195,8 +196,9 @@ func TestAICommandConcurrency(t *testing.T) {
 	a, tt, srv, h := bashHost(t)
 	var cur, maxn, started atomic.Int32
 	srv.Exec = func(ch ssh.Channel, line string) int {
-		if strings.Contains(line, "kill -TERM") || strings.Contains(line, "STILL_ALIVE") {
-			return bashExec(ch, line)
+		cmd, cleanup := inspectScript(t, ch, line)
+		if cleanup {
+			return shellTrack(ch, cmd, nil)
 		}
 		n := cur.Add(1)
 		started.Add(1)
@@ -207,7 +209,7 @@ func TestAICommandConcurrency(t *testing.T) {
 			}
 		}
 		defer cur.Add(-1)
-		return bashExec(ch, line)
+		return shellTrack(ch, cmd, nil)
 	}
 	a.newModel = scripted(toolCall("c1", "run_command", `{"command":"tail -f /dev/null"}`))
 	id1 := openAIPane(t, a, h.ID)
@@ -342,12 +344,29 @@ func readAudit(t *testing.T, dir string) string {
 	return b.String()
 }
 
-func trackExec(mu *sync.Mutex, pids *[]int) func(ssh.Channel, string) int {
+// inspectScript lets the test distinguish cancellation from a new run
+// while passing the original script to the login shell exactly once.
+func inspectScript(t *testing.T, ch ssh.Channel, line string) (*exec.Cmd, bool) {
+	t.Helper()
+	if line != "sh -s" {
+		t.Errorf("login shell received %q, want sh -s", line)
+	}
+	script, err := io.ReadAll(ch)
+	if err != nil {
+		t.Errorf("reading command script: %v", err)
+	}
+	cmd := exec.Command("/bin/bash", "-c", line)
+	cmd.Stdin = bytes.NewReader(script)
+	return cmd, bytes.Contains(script, []byte("STILL_ALIVE"))
+}
+
+func trackExec(t *testing.T, mu *sync.Mutex, pids *[]int) func(ssh.Channel, string) int {
 	return func(ch ssh.Channel, line string) int {
-		if strings.Contains(line, "kill -TERM") || strings.Contains(line, "STILL_ALIVE") {
-			return bashExec(ch, line)
+		cmd, cleanup := inspectScript(t, ch, line)
+		if cleanup {
+			return shellTrack(ch, cmd, nil)
 		}
-		return bashTrack(ch, line, func(pid int) {
+		return shellTrack(ch, cmd, func(pid int) {
 			mu.Lock()
 			*pids = append(*pids, pid)
 			mu.Unlock()
@@ -355,15 +374,15 @@ func trackExec(mu *sync.Mutex, pids *[]int) func(ssh.Channel, string) int {
 	}
 }
 
-func bashExec(ch ssh.Channel, line string) int { return bashTrack(ch, line, nil) }
+func bashExec(ch ssh.Channel, line string) int {
+	return shellTrack(ch, exec.Command("/bin/bash", "-c", line), nil)
+}
 
-func bashTrack(ch ssh.Channel, line string, pid func(int)) int {
-	cmd := exec.Command("/bin/bash", "-c", line)
+func shellTrack(ch ssh.Channel, cmd *exec.Cmd, pid func(int)) int {
 	cmd.Stdout = ch
 	cmd.Stderr = ch.Stderr()
-	in, err := cmd.StdinPipe()
-	if err != nil {
-		return 127
+	if cmd.Stdin == nil {
+		cmd.Stdin = ch
 	}
 	if err := cmd.Start(); err != nil {
 		return 127
@@ -371,8 +390,7 @@ func bashTrack(ch ssh.Channel, line string, pid func(int)) int {
 	if pid != nil && cmd.Process != nil {
 		pid(cmd.Process.Pid)
 	}
-	go func() { io.Copy(in, ch); in.Close() }()
-	err = cmd.Wait()
+	err := cmd.Wait()
 	if err == nil {
 		return 0
 	}

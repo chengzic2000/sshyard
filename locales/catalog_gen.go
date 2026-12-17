@@ -257,6 +257,86 @@ func (msgs Messages) CloseBehaviorNote() string {
 	return Catalog.Format(msgs.locale, "closeBehaviorNote", nil)
 }
 
+// OpenAtLogin says "Open at login"
+// in the language the app shows.
+func OpenAtLogin() string { return In(i18n.Locale()).OpenAtLogin() }
+
+// OpenAtLogin says "Open at login"
+// in the language of msgs.
+func (msgs Messages) OpenAtLogin() string {
+	return Catalog.Format(msgs.locale, "openAtLogin", nil)
+}
+
+// OpenAtLoginNote says "Starts SSHYard when you log in to this computer. If its saved secrets cannot unlock without asking, as with a master …"
+// in the language the app shows.
+func OpenAtLoginNote() string { return In(i18n.Locale()).OpenAtLoginNote() }
+
+// OpenAtLoginNote says "Starts SSHYard when you log in to this computer. If its saved secrets cannot unlock without asking, as with a master …"
+// in the language of msgs.
+func (msgs Messages) OpenAtLoginNote() string {
+	return Catalog.Format(msgs.locale, "openAtLoginNote", nil)
+}
+
+// OpenAtLoginFailed says "Could not change whether SSHYard opens at login."
+// in the language the app shows.
+func OpenAtLoginFailed() string { return In(i18n.Locale()).OpenAtLoginFailed() }
+
+// OpenAtLoginFailed says "Could not change whether SSHYard opens at login."
+// in the language of msgs.
+func (msgs Messages) OpenAtLoginFailed() string {
+	return Catalog.Format(msgs.locale, "openAtLoginFailed", nil)
+}
+
+// OpenAtLoginApprove says "Could not open SSHYard at login. If macOS asks for approval, allow SSHYard in System Settings › General › Login I…"
+// in the language the app shows.
+func OpenAtLoginApprove() string { return In(i18n.Locale()).OpenAtLoginApprove() }
+
+// OpenAtLoginApprove says "Could not open SSHYard at login. If macOS asks for approval, allow SSHYard in System Settings › General › Login I…"
+// in the language of msgs.
+func (msgs Messages) OpenAtLoginApprove() string {
+	return Catalog.Format(msgs.locale, "openAtLoginApprove", nil)
+}
+
+// LoginShowWindow says "Show the window when opened at login"
+// in the language the app shows.
+func LoginShowWindow() string { return In(i18n.Locale()).LoginShowWindow() }
+
+// LoginShowWindow says "Show the window when opened at login"
+// in the language of msgs.
+func (msgs Messages) LoginShowWindow() string {
+	return Catalog.Format(msgs.locale, "loginShowWindow", nil)
+}
+
+// LoginShowWindowNote says "Off: SSHYard starts in the system tray, with its background services running."
+// in the language the app shows.
+func LoginShowWindowNote() string { return In(i18n.Locale()).LoginShowWindowNote() }
+
+// LoginShowWindowNote says "Off: SSHYard starts in the system tray, with its background services running."
+// in the language of msgs.
+func (msgs Messages) LoginShowWindowNote() string {
+	return Catalog.Format(msgs.locale, "loginShowWindowNote", nil)
+}
+
+// McpLockedTitle says "SSHYard is running in the background"
+// in the language the app shows.
+func McpLockedTitle() string { return In(i18n.Locale()).McpLockedTitle() }
+
+// McpLockedTitle says "SSHYard is running in the background"
+// in the language of msgs.
+func (msgs Messages) McpLockedTitle() string {
+	return Catalog.Format(msgs.locale, "mcpLockedTitle", nil)
+}
+
+// McpLockedBody says "AI agents can connect (MCP) once the saved secrets are unlocked. Click to unlock."
+// in the language the app shows.
+func McpLockedBody() string { return In(i18n.Locale()).McpLockedBody() }
+
+// McpLockedBody says "AI agents can connect (MCP) once the saved secrets are unlocked. Click to unlock."
+// in the language of msgs.
+func (msgs Messages) McpLockedBody() string {
+	return Catalog.Format(msgs.locale, "mcpLockedBody", nil)
+}
+
 // TrayOpenHosts says "Open Host Popup"
 // in the language the app shows.
 func TrayOpenHosts() string { return In(i18n.Locale()).TrayOpenHosts() }
@@ -4659,6 +4739,306 @@ func ConflictMessage(name string, dir string) string {
 // in the language of msgs.
 func (msgs Messages) ConflictMessage(name string, dir string) string {
 	return Catalog.Format(msgs.locale, "conflictMessage", map[string]any{"name": name, "dir": dir})
+}
+
+// CompareDirs says "Compare Folders"
+// in the language the app shows.
+func CompareDirs() string { return In(i18n.Locale()).CompareDirs() }
+
+// CompareDirs says "Compare Folders"
+// in the language of msgs.
+func (msgs Messages) CompareDirs() string {
+	return Catalog.Format(msgs.locale, "compareDirs", nil)
+}
+
+// ComparingDirs says "Comparing folders…"
+// in the language the app shows.
+func ComparingDirs() string { return In(i18n.Locale()).ComparingDirs() }
+
+// ComparingDirs says "Comparing folders…"
+// in the language of msgs.
+func (msgs Messages) ComparingDirs() string {
+	return Catalog.Format(msgs.locale, "comparingDirs", nil)
+}
+
+// ErrPlanChanged says "Files have changed. Review them again before transferring."
+// in the language the app shows.
+func ErrPlanChanged() string { return In(i18n.Locale()).ErrPlanChanged() }
+
+// ErrPlanChanged says "Files have changed. Review them again before transferring."
+// in the language of msgs.
+func (msgs Messages) ErrPlanChanged() string {
+	return Catalog.Format(msgs.locale, "errPlanChanged", nil)
+}
+
+// ErrPlanTooDeep says "Folders are nested too deeply."
+// in the language the app shows.
+func ErrPlanTooDeep() string { return In(i18n.Locale()).ErrPlanTooDeep() }
+
+// ErrPlanTooDeep says "Folders are nested too deeply."
+// in the language of msgs.
+func (msgs Messages) ErrPlanTooDeep() string {
+	return Catalog.Format(msgs.locale, "errPlanTooDeep", nil)
+}
+
+// ErrPlanTooLarge says "Too many files and folders."
+// in the language the app shows.
+func ErrPlanTooLarge() string { return In(i18n.Locale()).ErrPlanTooLarge() }
+
+// ErrPlanTooLarge says "Too many files and folders."
+// in the language of msgs.
+func (msgs Messages) ErrPlanTooLarge() string {
+	return Catalog.Format(msgs.locale, "errPlanTooLarge", nil)
+}
+
+// ErrPlanLoop says "A folder contains itself."
+// in the language the app shows.
+func ErrPlanLoop() string { return In(i18n.Locale()).ErrPlanLoop() }
+
+// ErrPlanLoop says "A folder contains itself."
+// in the language of msgs.
+func (msgs Messages) ErrPlanLoop() string {
+	return Catalog.Format(msgs.locale, "errPlanLoop", nil)
+}
+
+// OverwriteOlder says "Replace Older Files Only"
+// in the language the app shows.
+func OverwriteOlder() string { return In(i18n.Locale()).OverwriteOlder() }
+
+// OverwriteOlder says "Replace Older Files Only"
+// in the language of msgs.
+func (msgs Messages) OverwriteOlder() string {
+	return Catalog.Format(msgs.locale, "overwriteOlder", nil)
+}
+
+// CompareManual says "Choose what to do with this file. For the rest, only older files will be replaced; conflicts still need your decision."
+// in the language the app shows.
+func CompareManual() string { return In(i18n.Locale()).CompareManual() }
+
+// CompareManual says "Choose what to do with this file. For the rest, only older files will be replaced; conflicts still need your decision."
+// in the language of msgs.
+func (msgs Messages) CompareManual() string {
+	return Catalog.Format(msgs.locale, "compareManual", nil)
+}
+
+// CompareSource says "Source"
+// in the language the app shows.
+func CompareSource() string { return In(i18n.Locale()).CompareSource() }
+
+// CompareSource says "Source"
+// in the language of msgs.
+func (msgs Messages) CompareSource() string {
+	return Catalog.Format(msgs.locale, "compareSource", nil)
+}
+
+// CompareTarget says "Destination"
+// in the language the app shows.
+func CompareTarget() string { return In(i18n.Locale()).CompareTarget() }
+
+// CompareTarget says "Destination"
+// in the language of msgs.
+func (msgs Messages) CompareTarget() string {
+	return Catalog.Format(msgs.locale, "compareTarget", nil)
+}
+
+// CompareSourceNewer says "Source is newer"
+// in the language the app shows.
+func CompareSourceNewer() string { return In(i18n.Locale()).CompareSourceNewer() }
+
+// CompareSourceNewer says "Source is newer"
+// in the language of msgs.
+func (msgs Messages) CompareSourceNewer() string {
+	return Catalog.Format(msgs.locale, "compareSourceNewer", nil)
+}
+
+// CompareTargetNewer says "Destination is newer"
+// in the language the app shows.
+func CompareTargetNewer() string { return In(i18n.Locale()).CompareTargetNewer() }
+
+// CompareTargetNewer says "Destination is newer"
+// in the language of msgs.
+func (msgs Messages) CompareTargetNewer() string {
+	return Catalog.Format(msgs.locale, "compareTargetNewer", nil)
+}
+
+// CompareSame says "Same size, time within 1 s"
+// in the language the app shows.
+func CompareSame() string { return In(i18n.Locale()).CompareSame() }
+
+// CompareSame says "Same size, time within 1 s"
+// in the language of msgs.
+func (msgs Messages) CompareSame() string {
+	return Catalog.Format(msgs.locale, "compareSame", nil)
+}
+
+// CompareReverse says "Will replace {n} newer files"
+// in the language the app shows.
+func CompareReverse(n string) string { return In(i18n.Locale()).CompareReverse(n) }
+
+// CompareReverse says "Will replace {n} newer files"
+// in the language of msgs.
+func (msgs Messages) CompareReverse(n string) string {
+	return Catalog.Format(msgs.locale, "compareReverse", map[string]any{"n": n})
+}
+
+// CompareConflict says "Conflict"
+// in the language the app shows.
+func CompareConflict() string { return In(i18n.Locale()).CompareConflict() }
+
+// CompareConflict says "Conflict"
+// in the language of msgs.
+func (msgs Messages) CompareConflict() string {
+	return Catalog.Format(msgs.locale, "compareConflict", nil)
+}
+
+// CompareBlocked says "Unavailable"
+// in the language the app shows.
+func CompareBlocked() string { return In(i18n.Locale()).CompareBlocked() }
+
+// CompareBlocked says "Unavailable"
+// in the language of msgs.
+func (msgs Messages) CompareBlocked() string {
+	return Catalog.Format(msgs.locale, "compareBlocked", nil)
+}
+
+// CompareLocalNewer says "Local newer"
+// in the language the app shows.
+func CompareLocalNewer() string { return In(i18n.Locale()).CompareLocalNewer() }
+
+// CompareLocalNewer says "Local newer"
+// in the language of msgs.
+func (msgs Messages) CompareLocalNewer() string {
+	return Catalog.Format(msgs.locale, "compareLocalNewer", nil)
+}
+
+// CompareRemoteNewer says "Remote newer"
+// in the language the app shows.
+func CompareRemoteNewer() string { return In(i18n.Locale()).CompareRemoteNewer() }
+
+// CompareRemoteNewer says "Remote newer"
+// in the language of msgs.
+func (msgs Messages) CompareRemoteNewer() string {
+	return Catalog.Format(msgs.locale, "compareRemoteNewer", nil)
+}
+
+// CompareLocalOnly says "Local only"
+// in the language the app shows.
+func CompareLocalOnly() string { return In(i18n.Locale()).CompareLocalOnly() }
+
+// CompareLocalOnly says "Local only"
+// in the language of msgs.
+func (msgs Messages) CompareLocalOnly() string {
+	return Catalog.Format(msgs.locale, "compareLocalOnly", nil)
+}
+
+// CompareRemoteOnly says "Remote only"
+// in the language the app shows.
+func CompareRemoteOnly() string { return In(i18n.Locale()).CompareRemoteOnly() }
+
+// CompareRemoteOnly says "Remote only"
+// in the language of msgs.
+func (msgs Messages) CompareRemoteOnly() string {
+	return Catalog.Format(msgs.locale, "compareRemoteOnly", nil)
+}
+
+// CompareDifferent says "Differences"
+// in the language the app shows.
+func CompareDifferent() string { return In(i18n.Locale()).CompareDifferent() }
+
+// CompareDifferent says "Differences"
+// in the language of msgs.
+func (msgs Messages) CompareDifferent() string {
+	return Catalog.Format(msgs.locale, "compareDifferent", nil)
+}
+
+// CompareAll says "All items"
+// in the language the app shows.
+func CompareAll() string { return In(i18n.Locale()).CompareAll() }
+
+// CompareAll says "All items"
+// in the language of msgs.
+func (msgs Messages) CompareAll() string {
+	return Catalog.Format(msgs.locale, "compareAll", nil)
+}
+
+// CompareEmpty says "No matching items"
+// in the language the app shows.
+func CompareEmpty() string { return In(i18n.Locale()).CompareEmpty() }
+
+// CompareEmpty says "No matching items"
+// in the language of msgs.
+func (msgs Messages) CompareEmpty() string {
+	return Catalog.Format(msgs.locale, "compareEmpty", nil)
+}
+
+// CompareUpload says "Select visible uploads where the remote file is missing or older"
+// in the language the app shows.
+func CompareUpload() string { return In(i18n.Locale()).CompareUpload() }
+
+// CompareUpload says "Select visible uploads where the remote file is missing or older"
+// in the language of msgs.
+func (msgs Messages) CompareUpload() string {
+	return Catalog.Format(msgs.locale, "compareUpload", nil)
+}
+
+// CompareDownload says "Select visible downloads where the local file is missing or older"
+// in the language the app shows.
+func CompareDownload() string { return In(i18n.Locale()).CompareDownload() }
+
+// CompareDownload says "Select visible downloads where the local file is missing or older"
+// in the language of msgs.
+func (msgs Messages) CompareDownload() string {
+	return Catalog.Format(msgs.locale, "compareDownload", nil)
+}
+
+// CompareClear says "Deselect all visible items"
+// in the language the app shows.
+func CompareClear() string { return In(i18n.Locale()).CompareClear() }
+
+// CompareClear says "Deselect all visible items"
+// in the language of msgs.
+func (msgs Messages) CompareClear() string {
+	return Catalog.Format(msgs.locale, "compareClear", nil)
+}
+
+// CompareReplaceNewer says "Replaces a newer file"
+// in the language the app shows.
+func CompareReplaceNewer() string { return In(i18n.Locale()).CompareReplaceNewer() }
+
+// CompareReplaceNewer says "Replaces a newer file"
+// in the language of msgs.
+func (msgs Messages) CompareReplaceNewer() string {
+	return Catalog.Format(msgs.locale, "compareReplaceNewer", nil)
+}
+
+// CompareSummary says "All filters · {up} uploads · {down} downloads"
+// in the language the app shows.
+func CompareSummary(up string, down string) string { return In(i18n.Locale()).CompareSummary(up, down) }
+
+// CompareSummary says "All filters · {up} uploads · {down} downloads"
+// in the language of msgs.
+func (msgs Messages) CompareSummary(up string, down string) string {
+	return Catalog.Format(msgs.locale, "compareSummary", map[string]any{"up": up, "down": down})
+}
+
+// CompareTransfer says "Transfer Selected"
+// in the language the app shows.
+func CompareTransfer() string { return In(i18n.Locale()).CompareTransfer() }
+
+// CompareTransfer says "Transfer Selected"
+// in the language of msgs.
+func (msgs Messages) CompareTransfer() string {
+	return Catalog.Format(msgs.locale, "compareTransfer", nil)
+}
+
+// CompareHint says "Compares size and modification time only. Choose a direction for conflicts."
+// in the language the app shows.
+func CompareHint() string { return In(i18n.Locale()).CompareHint() }
+
+// CompareHint says "Compares size and modification time only. Choose a direction for conflicts."
+// in the language of msgs.
+func (msgs Messages) CompareHint() string {
+	return Catalog.Format(msgs.locale, "compareHint", nil)
 }
 
 // ConflictTitle says "Replace the existing file?"
@@ -11831,6 +12211,26 @@ func (msgs Messages) MaterialUnsupported() string {
 	return Catalog.Format(msgs.locale, "materialUnsupported", nil)
 }
 
+// AiCommandStartUnconfirmed says "Could not confirm that the remote command started"
+// in the language the app shows.
+func AiCommandStartUnconfirmed() string { return In(i18n.Locale()).AiCommandStartUnconfirmed() }
+
+// AiCommandStartUnconfirmed says "Could not confirm that the remote command started"
+// in the language of msgs.
+func (msgs Messages) AiCommandStartUnconfirmed() string {
+	return Catalog.Format(msgs.locale, "aiCommandStartUnconfirmed", nil)
+}
+
+// AiCommandNullByte says "The command or working directory contains a null byte"
+// in the language the app shows.
+func AiCommandNullByte() string { return In(i18n.Locale()).AiCommandNullByte() }
+
+// AiCommandNullByte says "The command or working directory contains a null byte"
+// in the language of msgs.
+func (msgs Messages) AiCommandNullByte() string {
+	return Catalog.Format(msgs.locale, "aiCommandNullByte", nil)
+}
+
 // AiCommandOutputLimit says "Command output limit exceeded; execution cancelled and output truncated"
 // in the language the app shows.
 func AiCommandOutputLimit() string { return In(i18n.Locale()).AiCommandOutputLimit() }
@@ -12771,6 +13171,76 @@ func GistTokenNote() string { return In(i18n.Locale()).GistTokenNote() }
 // in the language of msgs.
 func (msgs Messages) GistTokenNote() string {
 	return Catalog.Format(msgs.locale, "gistTokenNote", nil)
+}
+
+// ReadGitHubCLIToken says "Read token from GitHub CLI"
+// in the language the app shows.
+func ReadGitHubCLIToken() string { return In(i18n.Locale()).ReadGitHubCLIToken() }
+
+// ReadGitHubCLIToken says "Read token from GitHub CLI"
+// in the language of msgs.
+func (msgs Messages) ReadGitHubCLIToken() string {
+	return Catalog.Format(msgs.locale, "readGitHubCLIToken", nil)
+}
+
+// GistTokenCLINote says "Or read the token GitHub CLI (gh) is logged in with. It usually has wider scopes, such as repo; read it again after l…"
+// in the language the app shows.
+func GistTokenCLINote() string { return In(i18n.Locale()).GistTokenCLINote() }
+
+// GistTokenCLINote says "Or read the token GitHub CLI (gh) is logged in with. It usually has wider scopes, such as repo; read it again after l…"
+// in the language of msgs.
+func (msgs Messages) GistTokenCLINote() string {
+	return Catalog.Format(msgs.locale, "gistTokenCLINote", nil)
+}
+
+// GitHubCLITokenRead says "Token read from GitHub CLI. Save to keep it."
+// in the language the app shows.
+func GitHubCLITokenRead() string { return In(i18n.Locale()).GitHubCLITokenRead() }
+
+// GitHubCLITokenRead says "Token read from GitHub CLI. Save to keep it."
+// in the language of msgs.
+func (msgs Messages) GitHubCLITokenRead() string {
+	return Catalog.Format(msgs.locale, "gitHubCLITokenRead", nil)
+}
+
+// ErrGitHubCLINotFound says "GitHub CLI (gh) was not found. Install it, or enter a token."
+// in the language the app shows.
+func ErrGitHubCLINotFound() string { return In(i18n.Locale()).ErrGitHubCLINotFound() }
+
+// ErrGitHubCLINotFound says "GitHub CLI (gh) was not found. Install it, or enter a token."
+// in the language of msgs.
+func (msgs Messages) ErrGitHubCLINotFound() string {
+	return Catalog.Format(msgs.locale, "errGitHubCLINotFound", nil)
+}
+
+// ErrGitHubCLIFailed says "GitHub CLI gave no token ({detail}). Log in with gh auth login, then try again."
+// in the language the app shows.
+func ErrGitHubCLIFailed(detail string) string { return In(i18n.Locale()).ErrGitHubCLIFailed(detail) }
+
+// ErrGitHubCLIFailed says "GitHub CLI gave no token ({detail}). Log in with gh auth login, then try again."
+// in the language of msgs.
+func (msgs Messages) ErrGitHubCLIFailed(detail string) string {
+	return Catalog.Format(msgs.locale, "errGitHubCLIFailed", map[string]any{"detail": detail})
+}
+
+// ErrGitHubCLITimeout says "GitHub CLI did not answer in time."
+// in the language the app shows.
+func ErrGitHubCLITimeout() string { return In(i18n.Locale()).ErrGitHubCLITimeout() }
+
+// ErrGitHubCLITimeout says "GitHub CLI did not answer in time."
+// in the language of msgs.
+func (msgs Messages) ErrGitHubCLITimeout() string {
+	return Catalog.Format(msgs.locale, "errGitHubCLITimeout", nil)
+}
+
+// ErrGitHubCLIInvalid says "GitHub CLI did not print a valid token."
+// in the language the app shows.
+func ErrGitHubCLIInvalid() string { return In(i18n.Locale()).ErrGitHubCLIInvalid() }
+
+// ErrGitHubCLIInvalid says "GitHub CLI did not print a valid token."
+// in the language of msgs.
+func (msgs Messages) ErrGitHubCLIInvalid() string {
+	return Catalog.Format(msgs.locale, "errGitHubCLIInvalid", nil)
 }
 
 // GistID says "Gist ID"
@@ -15387,6 +15857,56 @@ func (msgs Messages) AiACPOptionFailed() string {
 	return Catalog.Format(msgs.locale, "aiACPOptionFailed", nil)
 }
 
+// AiACPThoughtFailed says "The ACP agent did not confirm the thinking level. Select a model or thinking level again, or clear the saved thinking…"
+// in the language the app shows.
+func AiACPThoughtFailed() string { return In(i18n.Locale()).AiACPThoughtFailed() }
+
+// AiACPThoughtFailed says "The ACP agent did not confirm the thinking level. Select a model or thinking level again, or clear the saved thinking…"
+// in the language of msgs.
+func (msgs Messages) AiACPThoughtFailed() string {
+	return Catalog.Format(msgs.locale, "aiACPThoughtFailed", nil)
+}
+
+// AiACPClearThought says "Clear saved thinking level"
+// in the language the app shows.
+func AiACPClearThought() string { return In(i18n.Locale()).AiACPClearThought() }
+
+// AiACPClearThought says "Clear saved thinking level"
+// in the language of msgs.
+func (msgs Messages) AiACPClearThought() string {
+	return Catalog.Format(msgs.locale, "aiACPClearThought", nil)
+}
+
+// AiACPModelFailed says "The ACP agent did not confirm the model. Select a model again or clear the saved model before sending."
+// in the language the app shows.
+func AiACPModelFailed() string { return In(i18n.Locale()).AiACPModelFailed() }
+
+// AiACPModelFailed says "The ACP agent did not confirm the model. Select a model again or clear the saved model before sending."
+// in the language of msgs.
+func (msgs Messages) AiACPModelFailed() string {
+	return Catalog.Format(msgs.locale, "aiACPModelFailed", nil)
+}
+
+// AiACPClearModel says "Clear saved model"
+// in the language the app shows.
+func AiACPClearModel() string { return In(i18n.Locale()).AiACPClearModel() }
+
+// AiACPClearModel says "Clear saved model"
+// in the language of msgs.
+func (msgs Messages) AiACPClearModel() string {
+	return Catalog.Format(msgs.locale, "aiACPClearModel", nil)
+}
+
+// AiACPChanging says "Applying selection…"
+// in the language the app shows.
+func AiACPChanging() string { return In(i18n.Locale()).AiACPChanging() }
+
+// AiACPChanging says "Applying selection…"
+// in the language of msgs.
+func (msgs Messages) AiACPChanging() string {
+	return Catalog.Format(msgs.locale, "aiACPChanging", nil)
+}
+
 // Snippets says "Snippets"
 // in the language the app shows.
 func Snippets() string { return In(i18n.Locale()).Snippets() }
@@ -16257,6 +16777,38 @@ func (msgs Messages) AiNoModels() string {
 	return Catalog.Format(msgs.locale, "aiNoModels", nil)
 }
 
+// AiUnlistedModel says "“{model}” isn’t in this provider’s model list. Switch to the default “{defaultModel}” or keep the current…"
+// in the language the app shows.
+func AiUnlistedModel(model string, defaultModel string) string {
+	return In(i18n.Locale()).AiUnlistedModel(model, defaultModel)
+}
+
+// AiUnlistedModel says "“{model}” isn’t in this provider’s model list. Switch to the default “{defaultModel}” or keep the current…"
+// in the language of msgs.
+func (msgs Messages) AiUnlistedModel(model string, defaultModel string) string {
+	return Catalog.Format(msgs.locale, "aiUnlistedModel", map[string]any{"model": model, "defaultModel": defaultModel})
+}
+
+// AiUseDefaultModel says "Use Default"
+// in the language the app shows.
+func AiUseDefaultModel() string { return In(i18n.Locale()).AiUseDefaultModel() }
+
+// AiUseDefaultModel says "Use Default"
+// in the language of msgs.
+func (msgs Messages) AiUseDefaultModel() string {
+	return Catalog.Format(msgs.locale, "aiUseDefaultModel", nil)
+}
+
+// AiKeepCustomModel says "Keep Custom ID"
+// in the language the app shows.
+func AiKeepCustomModel() string { return In(i18n.Locale()).AiKeepCustomModel() }
+
+// AiKeepCustomModel says "Keep Custom ID"
+// in the language of msgs.
+func (msgs Messages) AiKeepCustomModel() string {
+	return Catalog.Format(msgs.locale, "aiKeepCustomModel", nil)
+}
+
 // AiAttach says "Attach Files"
 // in the language the app shows.
 func AiAttach() string { return In(i18n.Locale()).AiAttach() }
@@ -16297,14 +16849,24 @@ func (msgs Messages) AiAttachUnsupported(name string) string {
 	return Catalog.Format(msgs.locale, "aiAttachUnsupported", map[string]any{"name": name})
 }
 
-// AiAttachTextOnly says "“{name}” can’t be attached: this agent reads text files only."
+// AiACPImageUnsupported says "This agent doesn’t support images. Remove the images or switch agents to send your question."
 // in the language the app shows.
-func AiAttachTextOnly(name string) string { return In(i18n.Locale()).AiAttachTextOnly(name) }
+func AiACPImageUnsupported() string { return In(i18n.Locale()).AiACPImageUnsupported() }
 
-// AiAttachTextOnly says "“{name}” can’t be attached: this agent reads text files only."
+// AiACPImageUnsupported says "This agent doesn’t support images. Remove the images or switch agents to send your question."
 // in the language of msgs.
-func (msgs Messages) AiAttachTextOnly(name string) string {
-	return Catalog.Format(msgs.locale, "aiAttachTextOnly", map[string]any{"name": name})
+func (msgs Messages) AiACPImageUnsupported() string {
+	return Catalog.Format(msgs.locale, "aiACPImageUnsupported", nil)
+}
+
+// AiACPPDFUnsupported says "This agent doesn’t support PDFs. Remove the PDFs or switch agents to send your question."
+// in the language the app shows.
+func AiACPPDFUnsupported() string { return In(i18n.Locale()).AiACPPDFUnsupported() }
+
+// AiACPPDFUnsupported says "This agent doesn’t support PDFs. Remove the PDFs or switch agents to send your question."
+// in the language of msgs.
+func (msgs Messages) AiACPPDFUnsupported() string {
+	return Catalog.Format(msgs.locale, "aiACPPDFUnsupported", nil)
 }
 
 // AiAttachReadFailed says "Couldn’t read “{name}”."
@@ -21121,6 +21683,16 @@ func (msgs Messages) LogSaveOutput() string {
 	return Catalog.Format(msgs.locale, "logSaveOutput", nil)
 }
 
+// CopyAuthTrace says "Copy Authentication Log"
+// in the language the app shows.
+func CopyAuthTrace() string { return In(i18n.Locale()).CopyAuthTrace() }
+
+// CopyAuthTrace says "Copy Authentication Log"
+// in the language of msgs.
+func (msgs Messages) CopyAuthTrace() string {
+	return Catalog.Format(msgs.locale, "copyAuthTrace", nil)
+}
+
 // LogOpenFile says "Open Log File"
 // in the language the app shows.
 func LogOpenFile() string { return In(i18n.Locale()).LogOpenFile() }
@@ -21621,6 +22193,46 @@ func FilesZoomNote() string { return In(i18n.Locale()).FilesZoomNote() }
 // in the language of msgs.
 func (msgs Messages) FilesZoomNote() string {
 	return Catalog.Format(msgs.locale, "filesZoomNote", nil)
+}
+
+// FilesZoomIn says "Zoom in files"
+// in the language the app shows.
+func FilesZoomIn() string { return In(i18n.Locale()).FilesZoomIn() }
+
+// FilesZoomIn says "Zoom in files"
+// in the language of msgs.
+func (msgs Messages) FilesZoomIn() string {
+	return Catalog.Format(msgs.locale, "filesZoomIn", nil)
+}
+
+// FilesZoomOut says "Zoom out files"
+// in the language the app shows.
+func FilesZoomOut() string { return In(i18n.Locale()).FilesZoomOut() }
+
+// FilesZoomOut says "Zoom out files"
+// in the language of msgs.
+func (msgs Messages) FilesZoomOut() string {
+	return Catalog.Format(msgs.locale, "filesZoomOut", nil)
+}
+
+// FilesZoomReset says "Reset files zoom"
+// in the language the app shows.
+func FilesZoomReset() string { return In(i18n.Locale()).FilesZoomReset() }
+
+// FilesZoomReset says "Reset files zoom"
+// in the language of msgs.
+func (msgs Messages) FilesZoomReset() string {
+	return Catalog.Format(msgs.locale, "filesZoomReset", nil)
+}
+
+// FilesZoomNow says "Files zoom: {zoom}"
+// in the language the app shows.
+func FilesZoomNow(zoom string) string { return In(i18n.Locale()).FilesZoomNow(zoom) }
+
+// FilesZoomNow says "Files zoom: {zoom}"
+// in the language of msgs.
+func (msgs Messages) FilesZoomNow(zoom string) string {
+	return Catalog.Format(msgs.locale, "filesZoomNow", map[string]any{"zoom": zoom})
 }
 
 // SftpSudo says "Files (SFTP)"
@@ -23621,14 +24233,84 @@ func (msgs Messages) ShowHiddenFiles() string {
 	return Catalog.Format(msgs.locale, "showHiddenFiles", nil)
 }
 
-// ShowHiddenFilesNote says "Show files and folders whose names start with a dot. A files pane can also switch it from its toolbar, its menu or a …"
+// ShowHiddenLocal says "Show local hidden files"
 // in the language the app shows.
-func ShowHiddenFilesNote() string { return In(i18n.Locale()).ShowHiddenFilesNote() }
+func ShowHiddenLocal() string { return In(i18n.Locale()).ShowHiddenLocal() }
 
-// ShowHiddenFilesNote says "Show files and folders whose names start with a dot. A files pane can also switch it from its toolbar, its menu or a …"
+// ShowHiddenLocal says "Show local hidden files"
 // in the language of msgs.
-func (msgs Messages) ShowHiddenFilesNote() string {
-	return Catalog.Format(msgs.locale, "showHiddenFilesNote", nil)
+func (msgs Messages) ShowHiddenLocal() string {
+	return Catalog.Format(msgs.locale, "showHiddenLocal", nil)
+}
+
+// ShowHiddenLocalNote says "Show the files and folders on this computer whose names start with a dot, or that Windows marks hidden. The local sid…"
+// in the language the app shows.
+func ShowHiddenLocalNote() string { return In(i18n.Locale()).ShowHiddenLocalNote() }
+
+// ShowHiddenLocalNote says "Show the files and folders on this computer whose names start with a dot, or that Windows marks hidden. The local sid…"
+// in the language of msgs.
+func (msgs Messages) ShowHiddenLocalNote() string {
+	return Catalog.Format(msgs.locale, "showHiddenLocalNote", nil)
+}
+
+// ShowHiddenRemote says "Show remote hidden files"
+// in the language the app shows.
+func ShowHiddenRemote() string { return In(i18n.Locale()).ShowHiddenRemote() }
+
+// ShowHiddenRemote says "Show remote hidden files"
+// in the language of msgs.
+func (msgs Messages) ShowHiddenRemote() string {
+	return Catalog.Format(msgs.locale, "showHiddenRemote", nil)
+}
+
+// ShowHiddenRemoteNote says "Show the files and folders on servers whose names start with a dot. The remote side's toolbar, its menu or the shortc…"
+// in the language the app shows.
+func ShowHiddenRemoteNote() string { return In(i18n.Locale()).ShowHiddenRemoteNote() }
+
+// ShowHiddenRemoteNote says "Show the files and folders on servers whose names start with a dot. The remote side's toolbar, its menu or the shortc…"
+// in the language of msgs.
+func (msgs Messages) ShowHiddenRemoteNote() string {
+	return Catalog.Format(msgs.locale, "showHiddenRemoteNote", nil)
+}
+
+// HiddenLocalShown says "Local: hidden files shown"
+// in the language the app shows.
+func HiddenLocalShown() string { return In(i18n.Locale()).HiddenLocalShown() }
+
+// HiddenLocalShown says "Local: hidden files shown"
+// in the language of msgs.
+func (msgs Messages) HiddenLocalShown() string {
+	return Catalog.Format(msgs.locale, "hiddenLocalShown", nil)
+}
+
+// HiddenLocalHidden says "Local: hidden files hidden"
+// in the language the app shows.
+func HiddenLocalHidden() string { return In(i18n.Locale()).HiddenLocalHidden() }
+
+// HiddenLocalHidden says "Local: hidden files hidden"
+// in the language of msgs.
+func (msgs Messages) HiddenLocalHidden() string {
+	return Catalog.Format(msgs.locale, "hiddenLocalHidden", nil)
+}
+
+// HiddenRemoteShown says "Remote: hidden files shown"
+// in the language the app shows.
+func HiddenRemoteShown() string { return In(i18n.Locale()).HiddenRemoteShown() }
+
+// HiddenRemoteShown says "Remote: hidden files shown"
+// in the language of msgs.
+func (msgs Messages) HiddenRemoteShown() string {
+	return Catalog.Format(msgs.locale, "hiddenRemoteShown", nil)
+}
+
+// HiddenRemoteHidden says "Remote: hidden files hidden"
+// in the language the app shows.
+func HiddenRemoteHidden() string { return In(i18n.Locale()).HiddenRemoteHidden() }
+
+// HiddenRemoteHidden says "Remote: hidden files hidden"
+// in the language of msgs.
+func (msgs Messages) HiddenRemoteHidden() string {
+	return Catalog.Format(msgs.locale, "hiddenRemoteHidden", nil)
 }
 
 // UploadFileMode says "Uploaded file permissions"

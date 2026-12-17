@@ -581,7 +581,7 @@ func TestPermissionByKindAndStop(t *testing.T) {
 
 func TestUnknownUpdatesIgnoredAndSessionEvents(t *testing.T) {
 	b := &bag{}
-	s := mustStart(t, "---\nbad-update\ncommands\nnote _x.ai/ping\nnote not_extension\nunknown-request\nmessage ok\nthought hmm\ntool readme\nplan ship\nstderr {not-json\n", Config{Gate: &fixedGate{run: true}, OnUpdate: b.add})
+	s := mustStart(t, "embedded\n---\nbad-update\ncommands\nnote _x.ai/ping\nnote not_extension\nunknown-request\nmessage ok\nthought hmm\ntool readme\nplan ship\nstderr {not-json\n", Config{Gate: &fixedGate{run: true}, OnUpdate: b.add})
 	reason, err := s.Prompt(t.Context(), "hi", []Resource{{URI: "file:///a", Text: "body"}})
 	if err != nil || reason != "end_turn" {
 		t.Fatalf("prompt %q %v", reason, err)

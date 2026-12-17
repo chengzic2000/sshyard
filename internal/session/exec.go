@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strings"
 
 	"golang.org/x/crypto/ssh"
 )
@@ -23,6 +24,14 @@ func Exec(ctx context.Context, client *ssh.Client, command string, stdout, stder
 // returns; the callback may Signal it until then.
 func ExecStarted(ctx context.Context, client *ssh.Client, command string, stdout, stderr io.Writer, started func(*ssh.Session)) error {
 	return execStarted(ctx, client, command, execStreams{stdout: stdout, stderr: stderr}, started)
+}
+
+// ExecScriptStarted is ExecStarted with a POSIX script on stdin. The login
+// shell sees only "sh -s", regardless of the syntax in script.
+func ExecScriptStarted(ctx context.Context, client *ssh.Client, script string, stdout, stderr io.Writer, started func(*ssh.Session)) error {
+	return execStarted(ctx, client, "sh -s", execStreams{
+		stdin: strings.NewReader(script), stdout: stdout, stderr: stderr,
+	}, started)
 }
 
 type execStreams struct {

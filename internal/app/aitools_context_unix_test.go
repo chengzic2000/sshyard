@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/Licoy/sshyard/internal/ai/policy"
 	"github.com/Licoy/sshyard/internal/ai/remote"
 	"github.com/Licoy/sshyard/internal/sshtest"
+	"github.com/Licoy/sshyard/locales"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -78,6 +80,41 @@ func TestHostRunCommandHonorsTimeoutSeconds(t *testing.T) {
 	}
 }
 
+func TestHostCommandStartDiagnostics(t *testing.T) {
+	a, _, srv, host := bashHost(t)
+	var reject atomic.Bool
+	srv.Exec = func(ch ssh.Channel, line string) int {
+		if !reject.Load() {
+			return bashExec(ch, line)
+		}
+		if _, err := io.Copy(io.Discard, ch); err != nil {
+			t.Error(err)
+		}
+		if _, err := io.WriteString(ch.Stderr(), "syntax error"); err != nil {
+			t.Error(err)
+		}
+		return 0
+	}
+	h := newHostTools(a, &conn{host: host})
+	defer h.end()
+	if err := h.connect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	// An ordinary command printing the same words is still ordinary output.
+	message := remote.ErrStartUnconfirmed.Error()
+	if out, exit, err := h.command(t.Context(), "printf '%s' '"+message+"'", ""); err != nil || exit != 0 || out != message {
+		t.Fatalf("ordinary output %q exit=%d err=%v", out, exit, err)
+	}
+	if out, exit, err := h.command(t.Context(), "echo hi", "bad\x00dir"); err != nil || exit != 1 || out != locales.AiCommandNullByte() {
+		t.Fatalf("invalid directory %q exit=%d err=%v", out, exit, err)
+	}
+	reject.Store(true)
+	out, exit, err := h.command(t.Context(), "echo hi", "")
+	if err != nil || exit != 1 || out != locales.AiCommandStartUnconfirmed()+"\nsyntax error" || h.OutputBytes() != int64(len("syntax error")) {
+		t.Fatalf("missing marker %q exit=%d bytes=%d err=%v", out, exit, h.OutputBytes(), err)
+	}
+}
+
 func TestRemoteCommandUnconfirmedStopReachesAssistant(t *testing.T) {
 	for _, test := range []struct {
 		name  string
@@ -96,12 +133,20 @@ func assertRemoteStopFailure(t *testing.T, limit bool) {
 	defer cancel()
 	release := make(chan struct{})
 	defer close(release)
+	var attemptedStop atomic.Bool
 	srv.Exec = func(ch ssh.Channel, line string) int {
-		if strings.Contains(line, "STILL_ALIVE") {
+		cmd, cleanup := inspectScript(t, ch, line)
+		if cleanup {
+			attemptedStop.Store(true)
 			io.WriteString(ch, "STILL_ALIVE\n")
 			return 1
 		}
-		io.WriteString(ch.Stderr(), "SSHYARD_PID 1234\n")
+		// Let the real wrapper emit its marker, then keep the SSH channel
+		// open so the runner must try to stop it.
+		if code := shellTrack(ch, cmd, nil); code != 0 {
+			t.Errorf("running command: exit %d", code)
+			return code
+		}
 		if limit {
 			io.WriteString(ch, strings.Repeat("x", 1<<20))
 		} else {
@@ -123,10 +168,11 @@ func assertRemoteStopFailure(t *testing.T, limit bool) {
 			card = *ev.Tool
 		}
 	})
-	if !errors.Is(err, context.Canceled) || !errors.Is(err, remote.ErrStopUnconfirmed) || aiErrText(err) != "ai-stop-unconfirmed" {
+	if !attemptedStop.Load() || !errors.Is(err, context.Canceled) || !errors.Is(err, remote.ErrStopUnconfirmed) || aiErrText(err) != "ai-stop-unconfirmed" {
 		t.Fatalf("stop failure not preserved and mapped to a safe notice: %v (%q)", err, aiErrText(err))
 	}
-	if card.Phase != "done" || strings.Contains(card.Output, "1234") || limit && (!strings.HasPrefix(card.Output, "ai.command_output_limit\n") || ctx.Err() != nil) {
+	if card.Phase != "done" || strings.Contains(card.Output, "SSHYARD_") || strings.ContainsAny(card.Output, "0123456789") ||
+		limit && (!strings.HasPrefix(card.Output, "ai.command_output_limit\n") || ctx.Err() != nil) {
 		t.Fatalf("incomplete or unsafe final card: phase=%s output bytes=%d context=%v", card.Phase, len(card.Output), ctx.Err())
 	}
 }

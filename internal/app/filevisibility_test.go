@@ -44,9 +44,9 @@ func TestHiddenFileToggleKeepsOnlyVisibleSelections(t *testing.T) {
 	}
 }
 
-// The pane's toggle (its toolbar, menu and shortcut) saves the setting,
-// so every side of every pane, the next panes and the next start follow.
-func TestHiddenFileToggleSavesSetting(t *testing.T) {
+// A side's toggle (its toolbar and menu) saves its own setting: that
+// side of every pane and of the next panes follows, the other side not.
+func TestHiddenFileToggleSavesSettingPerSide(t *testing.T) {
 	a, _ := newTestApp(t)
 	fs := a.newFiles()
 	a.conns[1] = &conn{id: 1, kind: layout.Files, fs: fs}
@@ -54,25 +54,77 @@ func TestHiddenFileToggleSavesSetting(t *testing.T) {
 	fs.remote.show("/remote", es)
 	fs.local.show("/local", es)
 
-	a.runAction(actToggleHidden)
-	if !a.settings.HideHiddenFiles {
-		t.Fatal("toggle did not hide hidden files")
+	a.toggleHidden(false)
+	if !a.settings.HideHiddenLocal || a.settings.HideHiddenRemote {
+		t.Fatalf("local toggle changed the wrong side: %+v", a.settings)
 	}
-	for _, sd := range []*sideList{&fs.remote.sideList, &fs.local.sideList} {
-		if sd.showHidden || len(sd.entries) != 1 {
-			t.Fatalf("a side still shows hidden files: %v", sd.entries)
-		}
+	if fs.local.showHidden || len(fs.local.entries) != 1 || !fs.remote.showHidden || len(fs.remote.entries) != 2 {
+		t.Fatalf("sides after hiding local: local %v, remote %v", fs.local.entries, fs.remote.entries)
 	}
-	if n := a.newFiles(); n.remote.showHidden || n.local.showHidden {
-		t.Fatal("a new pane shows hidden files")
+	if n := a.newFiles(); n.local.showHidden || !n.remote.showHidden {
+		t.Fatal("a new pane does not follow the sides")
 	}
-	if saved, err := settings.Load(filepath.Join(a.p.DataDir, "settings.json")); err != nil || !saved.HideHiddenFiles {
-		t.Fatalf("toggle was not saved: %v", err)
+	if saved, err := settings.Load(filepath.Join(a.p.DataDir, "settings.json")); err != nil || !saved.HideHiddenLocal || saved.HideHiddenRemote {
+		t.Fatalf("toggle was not saved: %+v %v", saved, err)
 	}
 
-	a.toggleHidden()
-	if a.settings.HideHiddenFiles || !fs.remote.showHidden || !fs.local.showHidden {
-		t.Fatal("toggle did not show hidden files again")
+	a.toggleHidden(true)
+	a.toggleHidden(false)
+	if a.settings.HideHiddenLocal || !a.settings.HideHiddenRemote || !fs.local.showHidden || fs.remote.showHidden {
+		t.Fatalf("sides did not switch on their own: %+v", a.settings)
+	}
+}
+
+// The shortcut switches the side of the focused files pane its input last
+// went to, the remote one while the pane shows no local side, and nothing
+// with no files pane focused.
+func TestHiddenFileShortcutTogglesActiveSide(t *testing.T) {
+	a, _ := newTestApp(t)
+	a.page = pageWorkspace
+	term := &conn{id: 1, kind: layout.Terminal}
+	files := &conn{id: 2, kind: layout.Files, fs: a.newFiles()}
+	a.conns[term.id], a.conns[files.id] = term, files
+	a.nextConn = 2
+	a.ws.Open(term.item())
+	tab := a.ws.Open(files.item())
+
+	a.ws.Activate(term.id)
+	a.runAction(actToggleHidden)
+	if a.settings.HideHiddenLocal || a.settings.HideHiddenRemote {
+		t.Fatal("the shortcut acted without a files pane focused")
+	}
+
+	a.ws.Activate(files.id)
+	if tab.Focused().ID != files.id {
+		t.Fatal("files pane not focused")
+	}
+	s := a.settings
+	s.FilesDual = true
+	if err := a.ApplySettings(s); err != nil {
+		t.Fatal(err)
+	}
+	files.fs.localActive = true
+	a.runAction(actToggleHidden)
+	if !a.settings.HideHiddenLocal || a.settings.HideHiddenRemote {
+		t.Fatalf("shortcut on the local side: %+v", a.settings)
+	}
+	files.fs.localActive = false
+	a.runAction(actToggleHidden)
+	if !a.settings.HideHiddenLocal || !a.settings.HideHiddenRemote {
+		t.Fatalf("shortcut on the remote side: %+v", a.settings)
+	}
+
+	// Without the local side, the remote one is switched whatever the
+	// input last went to.
+	s = a.settings
+	s.FilesDual = false
+	if err := a.ApplySettings(s); err != nil {
+		t.Fatal(err)
+	}
+	files.fs.localActive = true
+	a.runAction(actToggleHidden)
+	if !a.settings.HideHiddenLocal || a.settings.HideHiddenRemote {
+		t.Fatalf("shortcut without a local side: %+v", a.settings)
 	}
 }
 
@@ -81,21 +133,32 @@ func TestHiddenFileSettingsApplyToExistingAndNewPanes(t *testing.T) {
 	fs := a.newFiles()
 	a.conns[1] = &conn{id: 1, kind: layout.Files, fs: fs}
 	s := a.settings
-	s.HideHiddenFiles = true
+	s.HideHiddenLocal, s.HideHiddenRemote = true, true
 	if err := a.ApplySettings(s); err != nil {
 		t.Fatal(err)
 	}
 	for _, current := range []*filesState{fs, a.newFiles()} {
 		if current.remote.showHidden || current.local.showHidden {
-			t.Fatal("saved setting did not hide both sides")
+			t.Fatal("saved settings did not hide both sides")
 		}
 	}
 
-	s.HideHiddenFiles = false
+	s.HideHiddenRemote = false
 	if err := a.ApplySettings(s); err != nil {
 		t.Fatal(err)
 	}
-	if !fs.remote.showHidden || !fs.local.showHidden {
-		t.Fatal("existing pane did not follow the changed setting")
+	if !fs.remote.showHidden || fs.local.showHidden {
+		t.Fatal("existing pane did not follow the changed side alone")
+	}
+}
+
+// Windows' hidden mark hides an entry as a leading dot does; ".." stays.
+func TestHiddenEntriesIncludeMarkedHidden(t *testing.T) {
+	es := []sftpsvc.Entry{{Name: "..", IsDir: true}, {Name: ".git", IsDir: true}, {Name: "desktop.ini", Hidden: true}, {Name: "src", IsDir: true}}
+	if got := visibleEntries(es, false); !slices.Equal(got, []sftpsvc.Entry{es[0], es[3]}) {
+		t.Fatalf("visible entries = %v", got)
+	}
+	if got := visibleEntries(es, true); len(got) != len(es) {
+		t.Fatalf("showing hidden entries dropped some: %v", got)
 	}
 }

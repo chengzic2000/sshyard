@@ -914,6 +914,14 @@ func (a *App) banner(c *ui.Context, cn *conn, st session.Status, tok theme.Token
 					a.saveBuffer(cn, m)
 				}
 			}
+			// The record of how the login went, for a report: it names no
+			// password, key or answer (session.AuthTrace).
+			if trace := session.AuthTrace(st.Err); trace != "" {
+				if (IconButton{Icon: icons.Copy, Label: m.CopyAuthTrace(), Size: Small}).Clicked(c, "copy-auth-trace") {
+					c.WriteClipboard("SSHYard " + runtime.GOOS + "/" + runtime.GOARCH + "\n" + trace)
+					c.AddToast(ui.Toast{Title: m.Copied(), Type: "success"})
+				}
+			}
 			if session.Classify(st.Err) == session.KindHostChanged {
 				if (IconButton{Icon: icons.HostKey, Label: m.HostKeyReview(), Size: Small}).Clicked(c, "review-host-key") {
 					a.reviewHostKey(cn)

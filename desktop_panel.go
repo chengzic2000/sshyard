@@ -109,6 +109,10 @@ func (d *desktop) trayAction(action app.TrayAction) {
 		mygo.App.Quit()
 		return
 	}
+	if action == app.TrayNewWindow {
+		// Asked for: it shows even while the main window waits in the tray.
+		startingHidden = false
+	}
 	// Locking needs no window, nor does a new one.
 	if action == app.TrayLock || action == app.TrayNewWindow {
 		d.app.RunTrayAction(action)

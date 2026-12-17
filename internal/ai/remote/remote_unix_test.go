@@ -174,7 +174,7 @@ func TestRunUsesDir(t *testing.T) {
 func TestRunCapsConcurrentCommands(t *testing.T) {
 	var cur, max, runs atomic.Int32
 	c := dialBash(t, func(ch ssh.Channel, line string) int {
-		if strings.Contains(line, "sleep 0.5") {
+		if line == "sh -s" {
 			n := cur.Add(1)
 			for {
 				old := max.Load()
@@ -270,7 +270,14 @@ func TestRunCancelWhileWaiting(t *testing.T) {
 func TestRunCancelKillsSleep(t *testing.T) {
 	pidfile := filepath.Join(t.TempDir(), "pid")
 	t.Cleanup(func() { killGroup(pidfile) })
-	r := New(dialBash(t, nil), Options{})
+	var calls atomic.Int32
+	r := New(dialBash(t, func(ch ssh.Channel, line string) int {
+		if line != "sh -s" {
+			t.Errorf("login shell expected sh -s, got %q", line)
+		}
+		calls.Add(1)
+		return bashExec(ch, line)
+	}), Options{})
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
@@ -295,6 +302,9 @@ func TestRunCancelKillsSleep(t *testing.T) {
 		t.Fatalf("TERM did not stop the command: %s", time.Since(t0))
 	}
 	waitGone(t, pid)
+	if calls.Load() != 2 {
+		t.Fatalf("expected one run and one stop, got %d execs", calls.Load())
+	}
 }
 
 func TestRunKillsTermIgnoringCommand(t *testing.T) {
@@ -477,11 +487,12 @@ func skipWithoutSetsid(t *testing.T, bins []string) {
 // simple command, so setsid is a leader there. Without --wait it forks
 // and the parent exits 0 while the command keeps running.
 func TestWrapWaitsUnderSessionLeader(t *testing.T) {
-	script, err := wrap("sleep 1; exit 3", "")
+	script, err := wrap("sleep 1; exit 3", "", "TEST ")
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := leaderCmd(t, script)
+	cmd := leaderCmd(t, "exec sh -s")
+	cmd.Stdin = strings.NewReader(script)
 	start := time.Now()
 	err = cmd.Run()
 	elapsed := time.Since(start)
@@ -526,11 +537,12 @@ func TestWrapBranchExit(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			skipWithoutSetsid(t, tt.bins)
-			script, err := wrap(tt.cmd, "")
+			script, err := wrap(tt.cmd, "", "TEST ")
 			if err != nil {
 				t.Fatal(err)
 			}
-			cmd := exec.Command(shellBin(t), "-c", script)
+			cmd := exec.Command("sh", "-s")
+			cmd.Stdin = strings.NewReader(script)
 			cmd.Env = []string{"PATH=" + limitedPath(t, tt.bins)}
 			var stdout, stderr bytes.Buffer
 			cmd.Stdout = &stdout
@@ -543,7 +555,7 @@ func TestWrapBranchExit(t *testing.T) {
 			if stdout.String() != tt.out {
 				t.Fatalf("stdout %q stderr %q", stdout.String(), stderr.String())
 			}
-			if !strings.Contains(stderr.String(), tt.marker) {
+			if !strings.Contains(stderr.String(), "TEST "+tt.marker) {
 				t.Fatalf("stderr %q, want marker %s", stderr.String(), tt.marker)
 			}
 			other := "SSHYARD_PID "
@@ -581,14 +593,9 @@ func TestWrapBranchStop(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			skipWithoutSetsid(t, tt.bins)
-			shell := shellBin(t)
 			dir := t.TempDir()
-			script, err := wrap(tt.cmd, "")
+			script, err := wrap(tt.cmd, "", "TEST ")
 			if err != nil {
-				t.Fatal(err)
-			}
-			wrapPath := filepath.Join(dir, "wrap.sh")
-			if err := os.WriteFile(wrapPath, []byte(script+"\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			sibFile := filepath.Join(dir, "sib")
@@ -598,14 +605,13 @@ func TestWrapBranchStop(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			sup := leaderCmd(t, `"$SLEEP" 600 & echo $! > "$SIB"; PATH="$LIM" "$BASH" "$WRAP" >"$OUT" 2>"$ERR"`)
+			sup := leaderCmd(t, `"$SLEEP" 600 & echo $! > "$SIB"; PATH="$LIM" sh -s >"$OUT" 2>"$ERR"`)
+			sup.Stdin = strings.NewReader(script)
 			sup.Env = []string{
 				"PATH=" + os.Getenv("PATH"),
 				"SLEEP=" + sleepBin,
-				"BASH=" + shell,
 				"SIB=" + sibFile,
 				"LIM=" + limitedPath(t, tt.bins),
-				"WRAP=" + wrapPath,
 				"OUT=" + filepath.Join(dir, "out"),
 				"ERR=" + errFile,
 				"READY=" + readyFile,
@@ -641,7 +647,7 @@ func TestWrapBranchStop(t *testing.T) {
 				raw, err = os.ReadFile(errFile)
 				if err == nil && len(raw) > 0 {
 					line, _, _ := strings.Cut(string(raw), "\n")
-					if got, ok := parseMarker(line); ok {
+					if got, ok := parseMarker(strings.TrimPrefix(line, "TEST ")); ok {
 						m = got
 						break
 					}
@@ -656,7 +662,8 @@ func TestWrapBranchStop(t *testing.T) {
 			}
 			waitPID(t, readyFile)
 
-			k := exec.Command(shell, "-c", killScript(m))
+			k := exec.Command("sh", "-s")
+			k.Stdin = strings.NewReader(killScript(m))
 			start := time.Now()
 			out, err := k.CombinedOutput()
 			elapsed := time.Since(start)

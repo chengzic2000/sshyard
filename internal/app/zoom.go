@@ -83,24 +83,12 @@ func (a *App) probeDesktop() {
 // 0), and says so.
 func (a *App) stepZoom(dir int) {
 	s := a.settings
-	switch cur := int(math.Round(float64(a.zoom.now) * 100)); {
-	case dir == 0:
+	if dir == 0 {
 		s.UIZoom = 0
-	case dir > 0:
-		i := slices.IndexFunc(settings.UIZooms, func(z int) bool { return z > cur })
-		if i < 0 {
-			return
-		}
-		s.UIZoom = settings.UIZooms[i]
-	default:
-		i := slices.IndexFunc(settings.UIZooms, func(z int) bool { return z >= cur })
-		if i == 0 {
-			return
-		}
-		if i < 0 {
-			i = len(settings.UIZooms)
-		}
-		s.UIZoom = settings.UIZooms[i-1]
+	} else if z, ok := zoomStep(settings.UIZooms, int(math.Round(float64(a.zoom.now)*100)), dir); ok {
+		s.UIZoom = z
+	} else {
+		return
 	}
 	if s.UIZoom == a.settings.UIZoom {
 		return
@@ -112,6 +100,110 @@ func (a *App) stepZoom(dir int) {
 	a.toast(func(m locales.Messages) ui.Toast {
 		return ui.Toast{Title: m.ZoomNow(zoomLabel(m, s.UIZoom))}
 	})
+}
+
+// zoomStep is the zoom of zooms (percent, smallest first) the next larger
+// than cur (dir > 0) or the next smaller, and whether there is one.
+func zoomStep(zooms []int, cur, dir int) (int, bool) {
+	if dir > 0 {
+		i := slices.IndexFunc(zooms, func(z int) bool { return z > cur })
+		if i < 0 {
+			return 0, false
+		}
+		return zooms[i], true
+	}
+	i := slices.IndexFunc(zooms, func(z int) bool { return z >= cur })
+	if i == 0 {
+		return 0, false
+	}
+	if i < 0 {
+		i = len(zooms)
+	}
+	return zooms[i-1], true
+}
+
+// stepFilesZoom sets the zoom of the files panes' rows and breadcrumbs
+// (settings.FilesZoom) to the next of settings.FilesZooms larger (dir > 0)
+// or smaller, or back to 100% (dir 0), and says so in one toast that each
+// step changes.
+func (a *App) stepFilesZoom(dir int) {
+	s := a.settings
+	if dir == 0 {
+		s.FilesZoom = 0
+	} else if z, ok := zoomStep(settings.FilesZooms, int(math.Round(float64(s.FilesScale())*100)), dir); ok {
+		s.FilesZoom = z
+	} else {
+		return
+	}
+	if s.FilesZoom == 100 {
+		s.FilesZoom = 0
+	}
+	if s.FilesZoom == a.settings.FilesZoom {
+		return
+	}
+	if err := a.ApplySettings(s); err != nil {
+		a.toastError(err.Error())
+		return
+	}
+	pct := strconv.Itoa(int(math.Round(float64(s.FilesScale())*100))) + "%"
+	a.toast(func(m locales.Messages) ui.Toast {
+		return ui.Toast{ID: "fileszoom", Title: m.FilesZoomNow(pct)}
+	})
+}
+
+// wheelZoom turns the wheel turned with fontMods held, or a touchpad's
+// pinch, over a list into steps of a zoom, as a terminal's font
+// (termView.wheelFont): a step a notch, or each fontScrollStep a touchpad
+// scrolls, or fontPinchStep it pinches.
+type wheelZoom struct{ scrollAcc, pinchAcc float32 }
+
+// steps is how many steps ev zooms in (out when negative), and whether
+// it is the zoom's and not the list's to scroll.
+func (w *wheelZoom) steps(ev ui.InputEvent) (int, bool) {
+	switch ev.Kind {
+	case ui.InputScroll:
+		if ev.Mods&fontMods() == 0 {
+			return 0, false
+		}
+		switch {
+		case ev.Precise && ev.Momentum:
+			// The glide after the fingers leave would keep on zooming.
+		case ev.Precise:
+			w.scrollAcc -= ev.DY
+			n := int(w.scrollAcc / fontScrollStep)
+			w.scrollAcc -= float32(n) * fontScrollStep
+			return n, true
+		case ev.DY < 0:
+			return 1, true
+		case ev.DY > 0:
+			return -1, true
+		}
+		return 0, true
+	case ui.InputZoom:
+		if ev.Scale <= 0 {
+			return 0, false
+		}
+		w.pinchAcc += float32(math.Log(float64(ev.Scale)))
+		n := int(w.pinchAcc / fontPinchStep)
+		w.pinchAcc -= float32(n) * fontPinchStep
+		return n, true
+	}
+	return 0, false
+}
+
+// filesZoomInput is the input handler of a files pane's rows that zooms
+// them with the wheel and pinches (wheelZoom), leaving the rest.
+func (a *App) filesZoomInput(fs *filesState) func(ui.InputEvent) bool {
+	return func(ev ui.InputEvent) bool {
+		n, took := fs.zoomWheel.steps(ev)
+		for ; n > 0; n-- {
+			a.stepFilesZoom(1)
+		}
+		for ; n < 0; n++ {
+			a.stepFilesZoom(-1)
+		}
+		return took
+	}
 }
 
 // stepTermFont makes the terminals' font n points larger (smaller when n

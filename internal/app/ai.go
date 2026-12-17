@@ -45,6 +45,9 @@ type aiState struct {
 	dirty    bool
 	scope    policy.Scope
 
+	// The user explicitly chose this unlisted ID for provider.
+	customModel bool
+
 	sess     *agent.Session
 	box      *modelBox
 	cancel   context.CancelFunc
@@ -68,7 +71,8 @@ type aiState struct {
 	interrupting bool // keep holding late output even if the resend was revoked
 	// acpOpts are the ACP agent's model and thinking selectors as its
 	// session last reported them; nil until it reports.
-	acpOpts []acp.Option
+	acpOpts    []acp.Option
+	acpRefused acpRefusal // require a new choice after an unconfirmed option
 	// acpSID is the ACP session that last carried the conversation on,
 	// of the backend acpAgent and run in the sandbox acpCwd: a new
 	// process of that agent loads it when it can, else is told the
@@ -506,7 +510,11 @@ func (a *App) aiOutput(c *conn) string {
 func (a *App) SendAI(id int, text string) {
 	text = strings.TrimSpace(text)
 	c := a.conns[id]
-	if c == nil || c.ai == nil || (text == "" && len(c.ai.attach) == 0) || c.ai.running || c.ai.steer != nil {
+	if c == nil || c.ai == nil || (text == "" && len(c.ai.attach) == 0) || c.ai.running || c.ai.steer != nil || c.ai.acpBlocked() {
+		return
+	}
+	if a.unlistedModel(c) != nil {
+		// The composer asks for a choice before consent or keychain access.
 		return
 	}
 	if !a.consented(c.host.ID) {
@@ -524,7 +532,6 @@ func (a *App) SendAI(id int, text string) {
 		return
 	}
 	if settings.IsACP(c.ai.agent) {
-		a.noteQuestion(c, text, files)
 		a.sendACP(c, text, files)
 		return
 	}
@@ -598,6 +605,9 @@ func (a *App) ContinueAI(id int) {
 	if c == nil || c.ai == nil || c.ai.sess == nil || !c.ai.paused || c.ai.running {
 		return
 	}
+	if a.unlistedModel(c) != nil {
+		return
+	}
 	session := c.ai.sess
 	a.launch(c, func(ctx context.Context, emit func(agent.Event)) error {
 		return session.Continue(ctx, emit)
@@ -610,6 +620,10 @@ func (a *App) ContinueAI(id int) {
 func (a *App) RetryAI(id, i int) {
 	c := a.conns[id]
 	if c == nil || c.ai == nil || c.ai.running || c.ai.steer != nil || i != len(c.ai.items)-1 || !c.ai.items[i].retry {
+		return
+	}
+	if a.unlistedModel(c) != nil {
+		// Leave the retryable error in place while the user chooses.
 		return
 	}
 	if !a.unlocked() && a.aiNeedsSecrets(c) {
@@ -745,12 +759,16 @@ func (a *App) onAIDone(id int, err error) {
 	}
 	s.paused = err == agent.ErrPaused || s.sess != nil && s.sess.Paused()
 	if err != nil && err != agent.ErrPaused && !(errors.Is(err, context.Canceled) && onlyAICancellation(err)) {
-		p := a.paneProvider(c)
-		model := s.model
-		if p != nil {
-			model = paneModel(c, p)
+		if settings.IsACP(s.agent) {
+			a.acpTurnFailed(s, err)
+		} else {
+			p := a.paneProvider(c)
+			model := s.model
+			if p != nil {
+				model = paneModel(c, p)
+			}
+			a.logAIFailure("chat", p, model, err)
 		}
-		a.logAIFailure("chat", p, model, err)
 		retry := s.agent == "builtin" && s.sess != nil && s.sess.CanRetry()
 		s.items = append(s.items, aiItem{kind: "err", text: a.scrubAI(c, err), retry: retry})
 	}
@@ -889,10 +907,6 @@ func (a *App) logAIFailure(stage string, p *settings.AIProvider, model string, e
 	var netErr net.Error
 	if errors.As(err, &netErr) {
 		fields["network_timeout"] = netErr.Timeout()
-	}
-	var acpErr *acpFailure
-	if errors.As(err, &acpErr) {
-		fields["acp_stage"] = acpErr.stage
 	}
 	a.logEvent("error", "ai.llm", "request failed", fields)
 }
@@ -1238,6 +1252,7 @@ func (a *App) invalidateAI(c *conn) {
 		return
 	}
 	a.StopAI(c.id)
+	c.ai.acpRefused = acpRefusal{}
 	c.ai.dirty = true
 	if c.ai.box != nil {
 		c.ai.box.mu.Lock()

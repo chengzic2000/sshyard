@@ -70,15 +70,22 @@ type responder struct {
 
 	used bool  // the password answered a question
 	err  error // why a round was not answered
+
+	// trace records each round's questions, never their answers.
+	trace  *authTrace
+	rounds int
 }
 
 func (r *responder) fail(err error) error {
 	r.err = err
+	r.trace.add("  not answered: %v", err)
 	return err
 }
 
 // answer is an ssh.KeyboardInteractiveChallenge.
 func (r *responder) answer(name, instruction string, questions []string, echos []bool) ([]string, error) {
+	r.rounds++
+	r.trace.add("keyboard-interactive round %d: name %s; instruction %s; %d question(s)", r.rounds, clip(name), clip(instruction), len(questions))
 	if r.stop != nil {
 		if err := r.stop(); err != nil {
 			return nil, r.fail(err)
@@ -87,10 +94,13 @@ func (r *responder) answer(name, instruction string, questions []string, echos [
 	answers := make([]string, len(questions))
 	var open []int
 	for i, q := range questions {
+		echo := i < len(echos) && echos[i]
 		if r.password != "" && !r.used && passwordPrompt(q) {
 			answers[i], r.used = r.password, true
+			r.trace.add("  question %d: %s (echo %v): the saved password answers", i+1, clip(q), echo)
 			continue
 		}
+		r.trace.add("  question %d: %s (echo %v)", i+1, clip(q), echo)
 		open = append(open, i)
 	}
 	if len(open) == 0 {
@@ -136,6 +146,7 @@ func (r *responder) answer(name, instruction string, questions []string, echos [
 	for k, i := range open {
 		answers[i] = got[k]
 	}
+	r.trace.add("  answered by the user")
 	return answers, nil
 }
 

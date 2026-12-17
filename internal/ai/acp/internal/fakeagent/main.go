@@ -4,6 +4,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -38,10 +40,13 @@ type script struct {
 	modelID      string
 	modelCurrent string
 	modelValues  []string
+	configReply  string
 	effortID     string
 	effortCur    string
 	effortValues []string
 	mcpHTTP      bool
+	agentName    string
+	promptCaps   sdk.PromptCapabilities
 	authFailN    int
 	authFailID   string
 	// load offers session/load; it replays these messages, or fails
@@ -77,11 +82,19 @@ func parseScript(s string) script {
 			case "model":
 				sc.modelID, sc.modelCurrent = f[1], f[2]
 				sc.modelValues = append([]string(nil), f[3:]...)
+			case "config-reply":
+				sc.configReply = f[1]
 			case "effort":
 				sc.effortID, sc.effortCur = f[1], f[2]
 				sc.effortValues = append([]string(nil), f[3:]...)
 			case "mcp-http":
 				sc.mcpHTTP = true
+			case "agent-name":
+				sc.agentName = f[1]
+			case "image":
+				sc.promptCaps.Image = true
+			case "embedded":
+				sc.promptCaps.EmbeddedContext = true
 			case "authfail":
 				sc.authFailN, _ = strconv.Atoi(f[1])
 				sc.authFailID = f[2]
@@ -120,6 +133,10 @@ func (a *agent) Initialize(_ context.Context, params sdk.InitializeRequest) (sdk
 	resp := sdk.InitializeResponse{ProtocolVersion: sdk.ProtocolVersion(a.sc.version)}
 	resp.AgentCapabilities.McpCapabilities.Http = a.sc.mcpHTTP
 	resp.AgentCapabilities.LoadSession = a.sc.load
+	resp.AgentCapabilities.PromptCapabilities = a.sc.promptCaps
+	if a.sc.agentName != "" {
+		resp.AgentInfo = &sdk.Implementation{Name: a.sc.agentName, Version: "1.0.0"}
+	}
 	return resp, nil
 }
 
@@ -230,6 +247,21 @@ func (a *agent) Prompt(ctx context.Context, params sdk.PromptRequest) (sdk.Promp
 		case b.Text != nil:
 			kinds = append(kinds, "text")
 			fmt.Fprintf(os.Stderr, "prompt-text %q\n", b.Text.Text)
+		case b.Image != nil:
+			kinds = append(kinds, "image")
+			if err := checkBinary(b.Image.MimeType, b.Image.Data); err != nil {
+				return sdk.PromptResponse{}, err
+			}
+		case b.Resource != nil && b.Resource.Resource.BlobResourceContents != nil:
+			kinds = append(kinds, "blob")
+			blob := b.Resource.Resource.BlobResourceContents
+			if blob.MimeType == nil {
+				return sdk.PromptResponse{}, errors.New("missing blob MIME type")
+			}
+			fmt.Fprintf(os.Stderr, "prompt-blob %s\n", blob.Uri)
+			if err := checkBinary(*blob.MimeType, blob.Blob); err != nil {
+				return sdk.PromptResponse{}, err
+			}
 		case b.Resource != nil:
 			kinds = append(kinds, "resource")
 			encoded, _ := json.Marshal(b.Resource)
@@ -245,6 +277,16 @@ func (a *agent) Prompt(ctx context.Context, params sdk.PromptRequest) (sdk.Promp
 		}
 	}
 	return sdk.PromptResponse{StopReason: sdk.StopReasonEndTurn}, nil
+}
+
+// Report a digest of the bytes received over ACP, never the binary itself.
+func checkBinary(mime, encoded string) error {
+	data, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "prompt-binary %s %x\n", mime, sha256.Sum256(data))
+	return nil
 }
 
 func (a *agent) step(ctx context.Context, line string) error {
@@ -758,11 +800,24 @@ func (a *agent) ResumeSession(context.Context, sdk.ResumeSessionRequest) (sdk.Re
 func (a *agent) SetSessionConfigOption(_ context.Context, params sdk.SetSessionConfigOptionRequest) (sdk.SetSessionConfigOptionResponse, error) {
 	if params.ValueId != nil {
 		fmt.Fprintf(os.Stderr, "set_config %s=%s\n", params.ValueId.ConfigId, params.ValueId.Value)
+		switch a.sc.configReply {
+		case "reject":
+			return sdk.SetSessionConfigOptionResponse{}, sdk.NewInvalidParams("untrusted-agent-message")
+		case "empty":
+			return sdk.SetSessionConfigOptionResponse{ConfigOptions: []sdk.SessionConfigOption{}}, nil
+		case "omit":
+			return sdk.SetSessionConfigOptionResponse{ConfigOptions: a.configOptions()[1:]}, nil
+		case "unchanged":
+			return sdk.SetSessionConfigOptionResponse{ConfigOptions: a.configOptions()}, nil
+		}
 		switch string(params.ValueId.ConfigId) {
 		case a.sc.modelID:
 			a.sc.modelCurrent = string(params.ValueId.Value)
 		case a.sc.effortID:
 			a.sc.effortCur = string(params.ValueId.Value)
+			if a.sc.configReply == "reset-model" {
+				a.sc.modelCurrent = a.sc.modelValues[0]
+			}
 		}
 	}
 	return sdk.SetSessionConfigOptionResponse{ConfigOptions: a.configOptions()}, nil

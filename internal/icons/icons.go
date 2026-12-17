@@ -241,6 +241,8 @@ var (
 	BackupS3      = load("database-2-line")
 	BackupGist    = GitHub
 	BackupFolder  = MoveTo
+	// GistTokenFromCLI reads a gist place's token from GitHub CLI.
+	GistTokenFromCLI = Terminal
 )
 
 // Local drive kinds on Windows.

@@ -320,7 +320,7 @@ func walkSearch(ctx context.Context, w walkFS, root string, match func(string) b
 					if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\x00") {
 						continue
 					}
-					if hideHidden && strings.HasPrefix(name, ".") {
+					if hideHidden && (strings.HasPrefix(name, ".") || localHidden(fi)) {
 						continue
 					}
 					p := w.join(dir, name)

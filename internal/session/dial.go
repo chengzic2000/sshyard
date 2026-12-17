@@ -141,9 +141,11 @@ func orDefault(d time.Duration) time.Duration {
 // authMethods are how cr logs in, answering keyboard-interactive
 // questions with kbd, the agent's connection to close once it did (or
 // once ctx is), and the keys offered with TryAgent and LocalKeys, nil
-// for none.
-func authMethods(ctx context.Context, cr Credentials, kbd ssh.KeyboardInteractiveChallenge) ([]ssh.AuthMethod, io.Closer, *keyOffer, error) {
+// for none. tr hears the methods and the keys offered, and which key
+// signs.
+func authMethods(ctx context.Context, cr Credentials, kbd ssh.KeyboardInteractiveChallenge, tr *authTrace) ([]ssh.AuthMethod, io.Closer, *keyOffer, error) {
 	var ms []ssh.AuthMethod
+	var names []string
 	var closer io.Closer
 	var offer *keyOffer
 	if cr.Agent {
@@ -151,7 +153,8 @@ func authMethods(ctx context.Context, cr Credentials, kbd ssh.KeyboardInteractiv
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		ms, closer = append(ms, ssh.PublicKeys(signers...)), c
+		ms, closer = append(ms, ssh.PublicKeys(tr.signers("agent", signers)...)), c
+		names = append(names, "publickey")
 	} else if cr.TryAgent || len(cr.LocalKeys) > 0 {
 		var signers []ssh.Signer
 		if cr.TryAgent {
@@ -159,7 +162,8 @@ func authMethods(ctx context.Context, cr Credentials, kbd ssh.KeyboardInteractiv
 			signers, closer, _ = agentSigners(ctx)
 		}
 		if offer = offerKeys(cr, signers); len(offer.signers) > 0 {
-			ms = append(ms, ssh.PublicKeys(offer.signers...))
+			ms = append(ms, ssh.PublicKeys(tr.signers("agent or this computer's key file", offer.signers)...))
+			names = append(names, "publickey")
 		} else {
 			offer = nil
 		}
@@ -197,23 +201,28 @@ func authMethods(ctx context.Context, cr Credentials, kbd ssh.KeyboardInteractiv
 			}
 			signers = []ssh.Signer{cs, signer}
 		}
-		ms = append(ms, ssh.PublicKeys(signers...))
+		ms = append(ms, ssh.PublicKeys(tr.signers("the host's private key", signers)...))
+		names = append(names, "publickey")
 	}
 	if cr.Password != "" {
 		ms = append(ms, ssh.Password(cr.Password))
+		names = append(names, "password")
 	} else if cr.None {
 		// x/crypto tries "none" first on its own.
 		ms = append(ms, ssh.Password(""))
+		names = append(names, "password")
 	}
 	// Last, as the one that may ask the user: after a key, or along with
 	// one, the server may want a one-time password too.
 	if len(ms) > 0 && kbd != nil {
 		ms = append(ms, ssh.KeyboardInteractive(kbd))
+		names = append(names, "keyboard-interactive")
 	}
 	if len(ms) == 0 {
 		closeAgent(closer)
 		return nil, nil, nil, ErrNoCredentials
 	}
+	tr.methods(names)
 	return ms, closer, offer, nil
 }
 
@@ -265,6 +274,7 @@ func Dial(ctx context.Context, cfg Config) (*ssh.Client, error) {
 		}
 	}
 	hops := append(slices.Clone(cfg.Jumps), Hop{Name: cfg.Name, Addr: cfg.Addr, User: cfg.User, Credentials: cfg.Credentials, HostKey: cfg.HostKey, ID: cfg.ID, Timeout: cfg.Timeout})
+	tr := newAuthTrace()
 	var under []*ssh.Client
 	closeUnder := func() {
 		for i := len(under) - 1; i >= 0; i-- {
@@ -286,13 +296,14 @@ func Dial(ctx context.Context, cfg Config) (*ssh.Client, error) {
 		default:
 			dial = cfg.Dial
 		}
-		c, err := dialHop(ctx, hop, dial, orDefault(hop.Timeout), cfg.Ask)
+		tr.hop(i, len(hops), i < len(cfg.Jumps))
+		c, err := dialHop(ctx, hop, dial, orDefault(hop.Timeout), cfg.Ask, tr)
 		if err != nil {
 			closeUnder()
 			if len(cfg.Jumps) > 0 {
 				err = &HopError{Index: i, ID: hop.ID, Name: hop.Name, Jump: i < len(cfg.Jumps), Err: err}
 			}
-			return nil, err
+			return nil, tr.attach(err)
 		}
 		under = append(under, c)
 	}
@@ -308,8 +319,8 @@ func Dial(ctx context.Context, cfg Config) (*ssh.Client, error) {
 }
 
 // dialHop connects and logs in to one hop, asking the user with ask the
-// questions the saved password does not answer.
-func dialHop(ctx context.Context, hop Hop, dial func(ctx context.Context, network, addr string) (net.Conn, error), timeout time.Duration, ask Ask) (*ssh.Client, error) {
+// questions the saved password does not answer; tr records the login.
+func dialHop(ctx context.Context, hop Hop, dial func(ctx context.Context, network, addr string) (net.Conn, error), timeout time.Duration, ask Ask, tr *authTrace) (*ssh.Client, error) {
 	if hop.HostKey == nil {
 		return nil, errors.New("session: no host key callback")
 	}
@@ -324,8 +335,8 @@ func dialHop(ctx context.Context, hop Hop, dial func(ctx context.Context, networ
 	if cr.User != "" {
 		user = cr.User
 	}
-	kbd := &responder{password: cr.Password, declinePassword: cr.Password != "" || cr.PasswordPrompt, ask: ask, hop: hop.Name, user: user}
-	methods, closer, offer, err := authMethods(ctx, cr, kbd.answer)
+	kbd := &responder{password: cr.Password, declinePassword: cr.Password != "" || cr.PasswordPrompt, ask: ask, hop: hop.Name, user: user, trace: tr}
+	methods, closer, offer, err := authMethods(ctx, cr, kbd.answer, tr)
 	if err != nil {
 		return nil, err
 	}
@@ -337,7 +348,7 @@ func dialHop(ctx context.Context, hop Hop, dial func(ctx context.Context, networ
 	}
 	// authMethods puts keyboard-interactive last.
 	var unlisted bool
-	next := unlistedKbd(methods[len(methods)-1], cr.Password != "", &unlisted)
+	next := tr.callback(unlistedKbd(methods[len(methods)-1], cr.Password != "", &unlisted))
 	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -366,6 +377,7 @@ func dialHop(ctx context.Context, hop Hop, dial func(ctx context.Context, networ
 		User:            user,
 		Auth:            methods,
 		AuthCallback:    next,
+		BannerCallback:  tr.banner,
 		HostKeyCallback: hop.HostKey,
 		Timeout:         timeout,
 		ClientVersion:   "SSH-2.0-SSHYard",

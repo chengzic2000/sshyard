@@ -1,10 +1,43 @@
 package remote
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"io"
 	"testing"
 	"time"
 )
+
+func TestMarkerWriterMatchesOnlyThisRun(t *testing.T) {
+	const banner = "\nSSHYARD_PID 789\nRUN SSHYARD_PID -5\nRUN SSHYARD_PID 1\nbanner"
+	const token = "RUN SSHYARD_PGID 1234\r\n"
+	const output = "RUN SSHYARD_PID 4321\ncommand output"
+	for split := 0; split <= len(token); split++ {
+		var out bytes.Buffer
+		ids := make(chan mark, 2)
+		w := &markerWriter{prefix: []byte("RUN "), rest: &out, id: ids}
+		for _, part := range []string{banner + token[:split], token[split:] + output} {
+			if n, err := w.Write([]byte(part)); err != nil || n != len(part) {
+				t.Fatalf("split %d wrote %d/%d: %v", split, n, len(part), err)
+			}
+		}
+		if err := w.finish(nil); err != nil || out.String() != banner+output {
+			t.Fatalf("split %d output %q err %v", split, &out, err)
+		}
+		if len(ids) != 1 || <-ids != (mark{id: 1234, group: true}) {
+			t.Fatalf("split %d: unexpected process marker", split)
+		}
+	}
+}
+
+func TestMarkerEarlyEOF(t *testing.T) {
+	w := &markerWriter{prefix: []byte("RUN ")}
+	err := w.finish(io.EOF)
+	if !errors.Is(err, ErrStartUnconfirmed) || !errors.Is(err, io.EOF) {
+		t.Fatalf("unconfirmed start with early stdin EOF: %v", err)
+	}
+}
 
 func TestHaltKeepsAlreadyReceivedExit(t *testing.T) {
 	errC := make(chan error, 1)

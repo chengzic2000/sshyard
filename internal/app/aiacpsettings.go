@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"maps"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -398,7 +397,7 @@ type acpProbe struct {
 // has one, else the agent's as last seen with the choices kept for it.
 // The probe is nil while the session's are shown or nothing is known.
 func (a *App) acpOptions(cn *conn, cfg settings.ACPConfig) ([]acp.Option, *acpProbe) {
-	if cn.ai.acp != nil && cn.ai.acpOpts != nil {
+	if (cn.ai.acp != nil || cn.ai.acpRefused.category != "") && cn.ai.acpOpts != nil {
 		return cn.ai.acpOpts, nil
 	}
 	p := a.acpProbes[cfg.ID]
@@ -425,7 +424,7 @@ func (a *App) setACPOptions(c *conn, opts []acp.Option) {
 	}
 	c.ai.acpOpts = opts
 	cfg, ok := a.settings.ACP(c.ai.agent)
-	if !ok || len(opts) == 0 {
+	if !ok {
 		return
 	}
 	if p := a.acpProbes[cfg.ID]; p != nil && p.cancel != nil {
@@ -471,49 +470,84 @@ func (a *App) stopACPProbes() {
 	a.acpProbes = nil
 }
 
-// acpOptionChips show an ACP pane's model and thinking level and choose
-// others, among the values the agent offers. Before the agent has said
-// what it offers, opening the model menu asks it.
+// acpOptionChips asks for the model and thinking level as soon as the
+// pane is shown. Panes share the probe, including a failure until retry.
 func (a *App) acpOptionChips(c *ui.Context, cn *conn, tok theme.Tokens, m locales.Messages, fit aiFit) {
 	cfg, ok := a.settings.ACP(cn.ai.agent)
 	if !ok {
 		return
 	}
 	opts, probe := a.acpOptions(cn, cfg)
+	if probe == nil && cn.ai.acp == nil && cn.ai.acpRefused.category == "" {
+		a.startACPProbe(cfg)
+	}
 	model, hasModel := firstOption(opts, acp.CategoryModel)
 	ch := chip{Icon: icons.Model, Tip: m.AiModel(), Label: m.AiACPAgentDefault()}
 	if hasModel {
 		ch.Label = optionName(model)
 		ch.Brand = acpModelBrand(model.Current)
 	}
+	if cn.ai.acpRefused.category != "" {
+		ch.Tint, ch.Tip = tok.Warning, m.AiACPModelFailed()
+		if cn.ai.acpRefused.category == acp.CategoryThought {
+			ch.Tip = m.AiACPThoughtFailed()
+		}
+	}
 	a.menuChip(c, "acpmodel:"+strconv.Itoa(cn.id), ch.fit(m, fit, aiModelShort), func() []menuEntry {
-		if hasModel {
-			return a.acpOptionEntries(cn, cfg, model, true)
-		}
-		switch {
-		case cn.ai.acp != nil && cn.ai.acpOpts != nil:
-		case probe == nil:
-			a.startACPProbe(cfg)
-			return []menuEntry{{Label: m.AiACPLoadingOptions(), Disabled: true}}
-		case probe.running:
-			return []menuEntry{{Label: m.AiACPLoadingOptions(), Disabled: true}}
-		case probe.failed:
-			return []menuEntry{{Label: m.AiACPOptionsFailed(), Disabled: true}, {Icon: icons.Refresh, Label: m.AiACPRetryOptions(), Do: func() { a.startACPProbe(cfg) }}}
-		}
-		return []menuEntry{{Label: m.AiACPNoOptions(), Disabled: true}}
+		return a.acpModelEntries(cn, cfg, m)
 	})
 	if thought, ok := firstOption(opts, acp.CategoryThought); ok {
 		tc := chip{Icon: icons.Thinking, Tip: m.AiThinkingLevel(), Label: optionName(thought)}.meter(tok, thought.Current).fit(m, fit, 0)
 		a.menuChip(c, "acpeffort:"+strconv.Itoa(cn.id), tc, func() []menuEntry {
-			return a.acpOptionEntries(cn, cfg, thought, false)
+			out := a.acpOptionEntries(cn, cfg, thought, false)
+			if cn.ai.acpRefused.category == acp.CategoryThought {
+				out = append(out, menuSep, a.clearACPChoiceEntry(cn, cfg, m))
+			}
+			return out
 		})
 	}
 }
 
+func (a *App) acpModelEntries(cn *conn, cfg settings.ACPConfig, m locales.Messages) []menuEntry {
+	opts, probe := a.acpOptions(cn, cfg)
+	model, hasModel := firstOption(opts, acp.CategoryModel)
+	if cn.ai.acpChanging() {
+		return []menuEntry{{Label: m.AiACPChanging(), Disabled: true}}
+	}
+	if hasModel {
+		out := a.acpOptionEntries(cn, cfg, model, true)
+		if cn.ai.acpRefused.category != "" {
+			out = append(out, menuSep, a.clearACPChoiceEntry(cn, cfg, m))
+		}
+		return out
+	}
+	switch {
+	case cn.ai.acpRefused.category != "" || cn.ai.acp != nil && cn.ai.acpOpts != nil:
+	case probe == nil || probe.running:
+		return []menuEntry{{Label: m.AiACPLoadingOptions(), Disabled: true}}
+	case probe.failed:
+		return []menuEntry{{Label: m.AiACPOptionsFailed(), Disabled: true}, {Icon: icons.Refresh, Label: m.AiACPRetryOptions(), Do: func() { a.startACPProbe(cfg) }}}
+	}
+	out := []menuEntry{{Label: m.AiACPNoOptions(), Disabled: true}}
+	if cn.ai.acpRefused.category != "" || acp.ModelOptionID(cfg.ModelOptionID, cfg.Options, opts) != "" {
+		out = append(out, a.clearACPChoiceEntry(cn, cfg, m))
+	}
+	return out
+}
+
+func (a *App) clearACPChoiceEntry(c *conn, cfg settings.ACPConfig, m locales.Messages) menuEntry {
+	label := m.AiACPClearModel()
+	if c.ai.acpRefused.category == acp.CategoryThought {
+		label = m.AiACPClearThought()
+	}
+	return menuEntry{Label: label, Disabled: a.acpOptionBusy(c, cfg.ID), Do: func() { a.clearACPChoice(c, cfg.ID) }}
+}
+
 func (a *App) acpOptionEntries(cn *conn, cfg settings.ACPConfig, o acp.Option, brands bool) []menuEntry {
 	out := make([]menuEntry, 0, len(o.Values))
+	busy := a.acpOptionBusy(cn, cfg.ID)
 	for _, v := range o.Values {
-		e := menuEntry{Label: v.Name, Note: v.Description, Checked: v.Value == o.Current, Do: func() { a.chooseACPOption(cn, cfg.ID, o.ID, v.Value) }}
+		e := menuEntry{Label: v.Name, Note: v.Description, Disabled: busy, Checked: v.Value == o.Current, Do: func() { a.chooseACPOption(cn, cfg.ID, o.ID, v.Value) }}
 		if brands {
 			if icon := acpModelBrand(v.Value); icon != nil {
 				e.Image, e.DarkImage = icon.Light(), icon.Dark()
@@ -522,67 +556,6 @@ func (a *App) acpOptionEntries(cn *conn, cfg settings.ACPConfig, o acp.Option, b
 		out = append(out, e)
 	}
 	return out
-}
-
-// chooseACPOption keeps value for the agent's selector, which every new
-// session of the agent then starts with, and sets it in the pane's own
-// session when it has one.
-func (a *App) chooseACPOption(cn *conn, agentID, optID, value string) {
-	s := a.settings
-	s.AIACPAgents = slices.Clone(s.AIACPAgents)
-	for i := range s.AIACPAgents {
-		if s.AIACPAgents[i].ID == agentID {
-			opts := maps.Clone(s.AIACPAgents[i].Options)
-			if opts == nil {
-				opts = map[string]string{}
-			}
-			opts[optID] = value
-			s.AIACPAgents[i].Options = opts
-		}
-	}
-	if err := a.ApplySettings(s); err != nil {
-		a.acpOptionFailed()
-	}
-	r := cn.ai.acp
-	if r == nil || cn.ai.acpOpts == nil {
-		return
-	}
-	// Shown at once; the agent's answer replaces it.
-	cn.ai.acpOpts = slices.Clone(cn.ai.acpOpts)
-	for i := range cn.ai.acpOpts {
-		if cn.ai.acpOpts[i].ID == optID {
-			cn.ai.acpOpts[i].Current = value
-		}
-	}
-	id := cn.id
-	a.acpWG.Add(1)
-	go func() {
-		defer a.acpWG.Done()
-		<-r.ready
-		if r.session == nil {
-			return
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		opts, err := r.session.SetOption(ctx, optID, value)
-		a.post(func() {
-			current := a.conns[id]
-			if current == nil || current.ai == nil || current.ai.acp != r {
-				return
-			}
-			if err != nil {
-				a.acpOptionFailed()
-				return
-			}
-			a.setACPOptions(current, opts)
-		})
-	}()
-}
-
-func (a *App) acpOptionFailed() {
-	a.toasts = append(a.toasts, func(m locales.Messages) ui.Toast {
-		return ui.Toast{Title: m.AiACPOptionFailed(), Type: "error"}
-	})
 }
 
 func firstOption(opts []acp.Option, category string) (acp.Option, bool) {

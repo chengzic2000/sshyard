@@ -13,7 +13,7 @@ func TestACPConfigRoundTripAndUnknownAgent(t *testing.T) {
 	s.AIDefaultAgent = "acp:claude"
 	s.AIACPAgents = []ACPConfig{
 		{ID: "claude", Agent: "claude", Command: "/opt/custom-acp", Args: []string{"--stdio", "argument with spaces", ""}, Options: map[string]string{"model": "opus"}},
-		{ID: "custom", Command: "/opt/other"},
+		{ID: "custom", Command: "/opt/other", ModelOptionID: "mdl", Options: map[string]string{"mdl": "gpt-6.3-astra"}},
 	}
 	if err := Save(path, s); err != nil {
 		t.Fatal(err)
@@ -63,6 +63,7 @@ func TestACPAgentsNormalizeAndLookup(t *testing.T) {
 	}
 	a, b := s.AIACPAgents[0], s.AIACPAgents[0]
 	b.Options = map[string]string{"model": "x"}
+	b.ModelOptionID = "model"
 	if !a.SameLaunch(b) {
 		t.Fatal("chosen options change how the agent starts")
 	}

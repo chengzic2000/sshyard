@@ -60,6 +60,8 @@ type nodeSnap struct {
 	Provider string `json:"provider,omitempty"`
 	Model    string `json:"model,omitempty"`
 	Effort   string `json:"effort,omitempty"`
+
+	CustomModel bool `json:"customModel,omitempty"`
 }
 
 func (a *App) layoutPath() string {
@@ -151,6 +153,7 @@ func (a *App) snapNode(n *layout.Node) *nodeSnap {
 	s := &nodeSnap{ID: n.ID, Kind: c.kind.String(), Host: host}
 	if c.ai != nil {
 		s.Agent, s.Mode, s.Provider, s.Model, s.Effort = c.ai.agent, c.ai.mode, c.ai.provider, c.ai.model, c.ai.effort
+		s.CustomModel = c.ai.customModel
 		if s.Mode == "full" {
 			s.Mode = ""
 		}

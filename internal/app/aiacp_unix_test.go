@@ -509,7 +509,8 @@ func TestUnrelatedProviderChangesKeepTurnRunning(t *testing.T) {
 func TestACPBackendMenuIsScopedToOnePane(t *testing.T) {
 	a, tt := newTestApp(t)
 	s := a.Settings()
-	s.AIACPAgents = []settings.ACPConfig{{Command: "/opt/first-acp"}, {Command: "/opt/second-acp"}}
+	dir := t.TempDir()
+	s.AIACPAgents = []settings.ACPConfig{{Command: filepath.Join(dir, "first-acp")}, {Command: filepath.Join(dir, "second-acp")}}
 	if err := a.ApplySettings(s); err != nil {
 		t.Fatal(err)
 	}
@@ -526,5 +527,23 @@ func TestACPBackendMenuIsScopedToOnePane(t *testing.T) {
 	tt.Frame()
 	if a.conns[first].ai.agent != "builtin" || a.conns[second].ai.agent != "acp:custom-2" {
 		t.Fatalf("backend menu changed a different pane: %q %q", a.conns[first].ai.agent, a.conns[second].ai.agent)
+	}
+	// Only the selected agent is probed. The missing command must not
+	// start again on each frame or when opening the model menu.
+	a.waitACP()
+	tt.Frame()
+	c := a.conns[second]
+	cfg, _ := a.settings.ACP(c.ai.agent)
+	p := a.acpProbes[cfg.ID]
+	if len(a.acpProbes) != 1 || p == nil || !p.failed {
+		t.Fatalf("expected one failed probe for %q, got %v", cfg.ID, a.acpProbes)
+	}
+	entries := a.acpModelEntries(c, cfg, locales.In("en"))
+	if a.acpProbes[cfg.ID] != p || len(entries) != 2 || entries[1].Do == nil {
+		t.Fatal("failed probe did not wait for a manual retry")
+	}
+	entries[1].Do()
+	if a.acpProbes[cfg.ID] == p || !a.acpProbes[cfg.ID].running {
+		t.Fatal("retry did not start a new probe")
 	}
 }

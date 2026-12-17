@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -257,6 +258,7 @@ func (a *App) chooseModel(cn *conn, p *settings.AIProvider, model string) {
 	if model == p.Model {
 		cn.ai.model = ""
 	}
+	cn.ai.customModel = cn.ai.model != "" && !slices.Contains(p.Models, model)
 	a.saveLayout()
 }
 
@@ -269,8 +271,8 @@ const modelMenuWidth = 300
 
 // modelChip shows the pane's model and chooses another, of any provider,
 // from a menu of providers, each opening its own models: a search field
-// above them takes the first match on Enter, or the name typed when
-// nothing matches. Without a provider it shows in the warning color.
+// above them takes a matching ID on Enter. Without a provider it shows
+// in the warning color.
 func (a *App) modelChip(c *ui.Context, cn *conn, tok theme.Tokens, m locales.Messages, fit aiFit) {
 	key := "aimodel:" + strconv.Itoa(cn.id)
 	p := a.paneProvider(cn)
@@ -302,14 +304,6 @@ func (a *App) modelChip(c *ui.Context, cn *conn, tok theme.Tokens, m locales.Mes
 			Border(1, tok.GlassEdge).FocusGroup(ui.Vertical)
 		tok.Lift.On(panel)
 		panel.Children(func() {
-			groups := a.modelChoices(cn.ai.query)
-			first := modelChoice{}
-			for _, g := range groups {
-				if len(g) > 0 {
-					first = g[0]
-					break
-				}
-			}
 			in := formTextInput(c.Key("q"), &cn.ai.query).Placeholder(m.AiSearchModels()).Label(m.AiSearchModels()).
 				FontSize(theme.Footnote).FillWidth().Margin(0, 0, 4, 0)
 			if a.menu.focus == 0 {
@@ -317,13 +311,10 @@ func (a *App) modelChip(c *ui.Context, cn *conn, tok theme.Tokens, m locales.Mes
 				a.menu.focus = -1
 			}
 			typed := strings.TrimSpace(cn.ai.query)
+			groups := a.modelChoices(typed)
 			if in.Submitted() {
-				switch {
-				case first.p != nil:
-					a.chooseModel(cn, first.p, first.model)
-					open = false
-				case typed != "" && p != nil:
-					a.chooseModel(cn, p, typed)
+				if match := submittedModel(groups, p, typed); match.p != nil {
+					a.chooseModel(cn, match.p, match.model)
 					open = false
 				}
 			}
@@ -509,7 +500,7 @@ func (a *App) aiTimeline(c *ui.Context, cn *conn, tok theme.Tokens, m locales.Me
 			if cn.ai.paused && !cn.ai.running {
 				ui.Row(c.Key("aipaused")).Gap(theme.Space(2)).AlignItems(ui.Center).FillWidth().Children(func() {
 					ui.Text(c, m.AiPaused(cn.ai.pauseCalls)).FontSize(theme.Footnote).TextColor(tok.TextMuted).Shrink(1)
-					if pill(c, m.AiContinue(), true, false, false) {
+					if pill(c, m.AiContinue(), true, false, a.unlistedModel(cn) != nil) {
 						a.ContinueAI(cn.id)
 					}
 				})
@@ -565,6 +556,10 @@ func (a *App) aiComposer(c *ui.Context, cn *conn, tok theme.Tokens, m locales.Me
 		}
 		a.termUserBanner(c, cn, tok, m)
 		a.aiBastionBanner(c, cn, tok, m)
+		unlisted := a.unlistedModel(cn)
+		if unlisted != nil {
+			a.modelBanner(c, cn, unlisted)
+		}
 		a.aiApproval(c, cn, tok, m)
 		box := ui.Column(c.Key("aicompose")).FillWidth().Padding(theme.Space(1)).Gap(theme.Space(1)).
 			Radius(theme.RadiusCard).Background(tok.Fill)
@@ -631,7 +626,7 @@ func (a *App) aiComposer(c *ui.Context, cn *conn, tok theme.Tokens, m locales.Me
 					}
 					label = m.AiSendNow()
 				}
-				disabled := empty || cn.ai.sendBlocked()
+				disabled := empty || cn.ai.sendBlocked() || unlisted != nil
 				if (IconButton{Icon: icons.Send, Label: label, Size: Small, Active: !disabled, Disabled: disabled}).Clicked(c, "aisend") {
 					a.sendAI(cn)
 				}
@@ -677,7 +672,7 @@ func (a *App) aiComposerInput(c *ui.Context, cn *conn, m locales.Messages) {
 }
 
 func (s *aiState) sendBlocked() bool {
-	return s.interrupting || s.running && s.cancel == nil
+	return s.acpBlocked() || s.interrupting || s.running && s.cancel == nil
 }
 
 // sendAI sends the question written in the pane, and follows the reply.
@@ -685,10 +680,20 @@ func (a *App) sendAI(cn *conn) {
 	if cn.ai.sendBlocked() || (strings.TrimSpace(cn.ai.input) == "" && len(cn.ai.attach) == 0) {
 		return
 	}
+	if a.unlistedModel(cn) != nil {
+		// Enter must not interrupt a running turn for a blocked draft.
+		return
+	}
 	// Not math.MaxFloat32: an offset that large swallows the end's place
 	// when the end is revealed in the same layout, and lands at the top.
 	cn.ai.scroll.Y = 1e9
 	if cn.ai.running {
+		if err := cn.ai.acp.checkAttachments(cn.ai.attach); err != nil {
+			a.toast(func(m locales.Messages) ui.Toast {
+				return ui.Toast{Title: aiErrLine(m, aiErrText(err)), Type: "error"}
+			})
+			return
+		}
 		a.steerAI(cn)
 	} else {
 		a.SendAI(cn.id, cn.ai.input)
@@ -820,7 +825,7 @@ func (a *App) aiCard(c *ui.Context, cn *conn, i int, tok theme.Tokens, m locales
 		var retry func()
 		if it.retry && i == len(cn.ai.items)-1 {
 			retry = func() {
-				if (IconButton{Icon: icons.Refresh, Label: m.AiRetry(), Size: Tiny, Disabled: cn.ai.running}).Clicked(c, "retry") {
+				if (IconButton{Icon: icons.Refresh, Label: m.AiRetry(), Size: Tiny, Disabled: cn.ai.running || a.unlistedModel(cn) != nil}).Clicked(c, "retry") {
 					id := cn.id
 					a.post(func() { a.RetryAI(id, i) })
 				}
@@ -1011,8 +1016,16 @@ func aiErrLine(m locales.Messages, s string) string {
 		return m.AiACPNeedsSSH()
 	case "acp-protocol":
 		return m.AiACPProtocolFailed()
+	case "acp-model":
+		return m.AiACPModelFailed()
+	case "acp-option":
+		return m.AiACPThoughtFailed()
 	case "acp-session":
 		return m.AiACPSessionFailed()
+	case "acp-image":
+		return m.AiACPImageUnsupported()
+	case "acp-pdf":
+		return m.AiACPPDFUnsupported()
 	case "acp-incomplete":
 		return m.AiACPIncomplete()
 	case "acp-warning":

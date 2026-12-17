@@ -15,6 +15,7 @@ import (
 	"github.com/Licoy/sshyard/internal/assets"
 	"github.com/Licoy/sshyard/internal/session"
 	"github.com/Licoy/sshyard/internal/sftpsvc"
+	"github.com/Licoy/sshyard/locales"
 )
 
 // hostTools runs one pane's tools on the host's pooled SSH connection.
@@ -331,6 +332,16 @@ func (h *hostTools) commandTimeout(ctx context.Context, cmd, dir string, seconds
 	if err != nil {
 		if ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return text, -1, err
+		}
+		// Translate only errors from the runner, never a command's own output.
+		if errors.Is(err, remote.ErrStartUnconfirmed) {
+			if bastionGated(text) {
+				return text, code, nil // Call recognizes the bastion's exact refusal.
+			}
+			return joinOut(locales.AiCommandStartUnconfirmed(), text), code, nil
+		}
+		if errors.Is(err, remote.ErrInvalidCommand) {
+			return locales.AiCommandNullByte(), code, nil
 		}
 		text = joinOut(text, err.Error())
 		if code == 0 {

@@ -205,7 +205,7 @@ func TestCodexGetsConfigAndNoPromptInstructions(t *testing.T) {
 }
 
 func TestInstructionsOnlyBeforeFirstRequest(t *testing.T) {
-	s := mustStart(t, "", Config{Gate: &fixedGate{run: true}})
+	s := mustStart(t, "embedded\n", Config{Gate: &fixedGate{run: true}})
 	for range 2 {
 		if _, err := s.Prompt(t.Context(), "hi", nil); err != nil {
 			t.Fatal(err)

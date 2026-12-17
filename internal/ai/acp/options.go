@@ -67,12 +67,16 @@ func options(in []sdk.SessionConfigOption) []Option {
 		if sel == nil || sel.Category == nil || !shown(string(*sel.Category)) {
 			continue
 		}
-		opt := Option{ID: clip(string(sel.Id), 200), Name: clip(sel.Name, 200), Category: string(*sel.Category), Current: clip(string(sel.CurrentValue), 200)}
+		// IDs are opaque. Never turn a long ID into another valid ID.
+		if len(sel.Id) > maxOptionID || len(sel.CurrentValue) > maxOptionID {
+			continue
+		}
+		opt := Option{ID: string(sel.Id), Name: clip(sel.Name, 200), Category: string(*sel.Category), Current: string(sel.CurrentValue)}
 		add := func(c sdk.SessionConfigSelectOption) {
-			if len(opt.Values) >= maxChoices || c.Value == "" {
+			if len(opt.Values) >= maxChoices || c.Value == "" || len(c.Value) > maxOptionID {
 				return
 			}
-			ch := Choice{Value: clip(string(c.Value), 200), Name: clip(c.Name, 200)}
+			ch := Choice{Value: string(c.Value), Name: clip(c.Name, 200)}
 			if c.Description != nil {
 				ch.Description = clip(*c.Description, 500)
 			}
@@ -100,21 +104,19 @@ func options(in []sdk.SessionConfigOption) []Option {
 	return out
 }
 
-const maxChoices = 200
+const (
+	maxChoices  = 200
+	maxOptionID = 4096
+)
+
+// ErrModel means the requested model was unavailable or unconfirmed.
+var ErrModel = errors.New("agent did not confirm the selected model")
 
 // Options are the agent's model and thinking selectors as last reported.
 func (s *Session) Options() []Option {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]Option(nil), s.options...)
-}
-
-func (s *Session) setOptions(in []sdk.SessionConfigOption) []Option {
-	opts := options(in)
-	s.mu.Lock()
-	s.options = opts
-	s.mu.Unlock()
-	return opts
 }
 
 // SetOption sets one of the agent's selectors to a value it offered and
@@ -142,42 +144,123 @@ func (s *Session) SetOption(ctx context.Context, id, value string) ([]Option, er
 		},
 	})
 	if err != nil {
-		return nil, err
+		return nil, setupRequestError(ctx, err)
 	}
-	if len(resp.ConfigOptions) == 0 {
-		s.mu.Lock()
-		for i := range s.options {
-			if s.options[i].ID == id {
-				s.options[i].Current = value
-			}
+	// Earlier notifications must not overwrite this response.
+	s.flushUpdates()
+	opts := options(resp.ConfigOptions)
+	current, ok := Find(opts, id)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// Keep the last known choices available for recovery after an
+	// incomplete reply. A different reported value is authoritative.
+	if ok && current.Category == opt.Category {
+		s.options = opts
+	}
+	confirmed := ok && current.Category == opt.Category && current.Current == value
+	if opt.Category == CategoryModel {
+		if !confirmed {
+			return opts, ErrModel
 		}
-		opts := append([]Option(nil), s.options...)
-		s.mu.Unlock()
-		return opts, nil
+		s.modelID, s.wantedModel = id, value
 	}
-	return s.setOptions(resp.ConfigOptions), nil
+	if err := s.checkModel(); err != nil {
+		return opts, err
+	}
+	if !confirmed {
+		return opts, errors.New("agent did not confirm the selected option")
+	}
+	return opts, nil
 }
 
-// Prefer sets each selector to the value wanted for it, when the agent
-// offers that value and it is not already set. A value no longer offered
-// is skipped. The first failure stops and is returned.
-func (s *Session) Prefer(ctx context.Context, want map[string]string) error {
-	// A model is set first: it can change the thinking levels offered.
-	for _, category := range []string{CategoryModel, CategoryThought} {
-		for _, o := range s.Options() {
-			v, ok := want[o.ID]
-			if o.Category != category || !ok || v == o.Current {
-				continue
-			}
-			if _, ok := o.Value(v); !ok {
-				continue
-			}
-			if _, err := s.SetOption(ctx, o.ID, v); err != nil {
-				return err
-			}
-		}
+// checkModel requires the last explicit choice to still be in effect.
+// Caller holds mu.
+func (s *Session) checkModel() error {
+	if s.modelID == "" {
+		return nil
+	}
+	o, ok := Find(s.options, s.modelID)
+	if !ok || o.Category != CategoryModel || o.Current != s.wantedModel {
+		return ErrModel
 	}
 	return nil
+}
+
+// ConfirmModel checks for a later config update, including an agent
+// switching models on its own, before committing a draft to a turn.
+func (s *Session) ConfirmModel() error {
+	s.flushUpdates()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.checkModel()
+}
+
+// ModelOptionID recovers the selector's ID from older settings, which
+// kept only the option IDs and their values.
+func ModelOptionID(saved string, want map[string]string, opts []Option) string {
+	if saved != "" {
+		return saved
+	}
+	if want["model"] != "" {
+		return "model"
+	}
+	for _, o := range opts {
+		if o.Category == CategoryModel && want[o.ID] != "" {
+			return o.ID
+		}
+	}
+	return ""
+}
+
+// Prefer applies the saved model first. Thinking levels can depend on it.
+func (s *Session) Prefer(ctx context.Context, want map[string]string) error {
+	opts := s.Options()
+	id := ModelOptionID(s.cfg.ModelOptionID, want, opts)
+	if id != "" {
+		v := want[id]
+		o, ok := Find(opts, id)
+		if _, offered := o.Value(v); !ok || o.Category != CategoryModel || !offered {
+			return ErrModel
+		}
+		if o.Current == v {
+			s.mu.Lock()
+			s.modelID, s.wantedModel = id, v
+			s.mu.Unlock()
+		} else if _, err := s.SetOption(ctx, id, v); err != nil {
+			if errors.Is(err, context.Canceled) {
+				return err
+			}
+			return errors.Join(ErrModel, err)
+		}
+	}
+	return s.PreferThinking(ctx, want)
+}
+
+// ThinkingError identifies the failed preference even if the agent
+// removed its selector when replying.
+type ThinkingError struct {
+	ID  string
+	err error
+}
+
+func (e *ThinkingError) Error() string { return "agent did not confirm the selected thinking level" }
+func (e *ThinkingError) Unwrap() error { return e.err }
+
+// PreferThinking applies only levels the new model still offers.
+func (s *Session) PreferThinking(ctx context.Context, want map[string]string) error {
+	for _, o := range s.Options() {
+		v, ok := want[o.ID]
+		if o.Category != CategoryThought || !ok || v == o.Current {
+			continue
+		}
+		if _, ok := o.Value(v); !ok {
+			continue
+		}
+		if _, err := s.SetOption(ctx, o.ID, v); err != nil {
+			return &ThinkingError{ID: o.ID, err: err}
+		}
+	}
+	return s.ConfirmModel()
 }
 
 // Probe starts the agent only to read its model and thinking selectors,

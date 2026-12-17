@@ -63,6 +63,7 @@ const (
 	resOverwrite resolution = iota
 	resSkip
 	resRename
+	resOlder
 )
 
 // conflictAsk is a transfer planned, going through the files already at
@@ -74,6 +75,11 @@ type conflictAsk struct {
 	at     int // the item asked about
 	all    bool
 	last   resolution
+	// smart persists across individual answers to ambiguous conflicts.
+	smart bool
+	// compared already has explicit choices. Only destination approval
+	// is shared with the one-way plan.
+	compared *compareAsk
 	// from is the server a Relay copies from (its pane's transfer
 	// client), fromName its host's name.
 	from     func(context.Context) (*sftpsvc.Client, error)
@@ -182,7 +188,7 @@ func (a *App) folderEntries(cn *conn, remote bool, m locales.Messages) []menuEnt
 			}
 		}},
 		{Icon: icons.Refresh, Label: m.Refresh(), Disabled: off && fs.remote.openErr == nil, Do: func() { a.listAgain(cn, remote) }},
-		a.hiddenEntry(m),
+		a.hiddenEntry(remote, m),
 	}
 }
 
@@ -417,6 +423,11 @@ func (a *App) deleteView(c *ui.Context, cn *conn, m locales.Messages) {
 func (a *App) approveUnsafeDst(cn *conn, u *unsafeDstAsk) {
 	fs := cn.fs
 	next := u.ask
+	fs.unsafeDst, fs.unsafeDstOpen = nil, false
+	if next.compared != nil && !a.compareCurrent(cn, next.compared) {
+		a.filesErr(cn, true, sftpsvc.ErrPlanChanged)
+		return
+	}
 	if next.allowUnsafeDirs == nil {
 		next.allowUnsafeDirs = map[string]bool{}
 	}
@@ -429,8 +440,7 @@ func (a *App) approveUnsafeDst(cn *conn, u *unsafeDstAsk) {
 			fs.trustedUnsafeDirs[d] = true
 		}
 	}
-	fs.unsafeDst, fs.unsafeDstOpen = nil, false
-	a.resolveConflicts(cn, next)
+	a.finishPlan(cn, next)
 }
 
 func (a *App) unsafeDstView(c *ui.Context, cn *conn, m locales.Messages) {
@@ -474,69 +484,7 @@ func (a *App) unsafeDstView(c *ui.Context, cn *conn, m locales.Messages) {
 	}), tok)
 	if !fs.unsafeDstOpen && !confirmed {
 		fs.unsafeDst = nil
-		if u.ask.dir != sftpsvc.Upload {
-			fs.skipped = nil
-		} else {
-			fs.uploadSkipped = nil
-		}
-	}
-}
-
-func (a *App) conflictView(c *ui.Context, cn *conn, m locales.Messages) {
-	fs := cn.fs
-	ask := fs.conflict
-	if ask == nil {
-		return
-	}
-	if ask.at >= len(ask.items) {
-		fs.conflict = nil
-		return
-	}
-	it := ask.items[ask.at]
-	tok := currentTokens(c)
-	answer := func(r resolution) {
-		ask.choice[ask.at], ask.last = r, r
-		ask.at++
-		a.resolveConflicts(cn, ask)
-	}
-	sheet(ui.Modal(c.Key("conflict"), &fs.conflictOpen, func() {
-		ui.Column(c).Gap(14).Width(420).Children(func() {
-			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-				softTile(c, icons.Warning, tok.Warning, 30)
-				ui.Text(c, m.ConflictTitle()).FontSize(theme.Title3).FontWeight(600)
-			})
-			where := path.Dir(it.Dst)
-			if ask.dir == sftpsvc.Download {
-				where = filepath.Dir(it.Dst)
-			}
-			ui.Text(c, m.ConflictMessage(it.Rel, where)).Wrap()
-			if n := ask.left(); n > 1 {
-				formCheckbox(c.Key("all"), &ask.all, m.ApplyToAll(strconv.Itoa(n-1)))
-			}
-			ui.Row(c).Gap(8).Margin(4, 0, 0, 0).Children(func() {
-				if pill(c, m.Cancel(), false, false, false) {
-					fs.conflictOpen = false
-				}
-				ui.Spacer(c)
-				if pill(c, m.Skip(), false, false, false) {
-					answer(resSkip)
-				}
-				if pill(c, m.KeepBoth(), false, false, false) {
-					answer(resRename)
-				}
-				if pill(c, m.Overwrite(), true, false, false) {
-					answer(resOverwrite)
-				}
-			})
-		})
-	}), tok)
-	if !fs.conflictOpen {
-		fs.conflict = nil // canceled: nothing of the plan is queued
-		if ask.dir != sftpsvc.Upload {
-			fs.skipped = nil // nor is what it left out of interest
-		} else {
-			fs.uploadSkipped = nil
-		}
+		fs.clearPlanSkips(u.ask)
 	}
 }
 

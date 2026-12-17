@@ -59,10 +59,10 @@ func (a *App) extEditEntry(cn *conn, remote bool, p string, size int64, disabled
 	return menuEntry{Icon: icons.ExternalEdit, Label: m.EditExternally(), Disabled: disabled, Sub: sub}
 }
 
-// hiddenEntry switches the dotfiles of every files pane on and off
-// (toggleHidden).
-func (a *App) hiddenEntry(m locales.Messages) menuEntry {
-	return a.bound(actToggleHidden, menuEntry{Icon: icons.ShowHidden, Label: m.ShowHiddenFiles(), Checked: !a.settings.HideHiddenFiles, Do: a.toggleHidden})
+// hiddenEntry switches the hidden files of the remote, or local, side of
+// every files pane on and off (toggleHidden).
+func (a *App) hiddenEntry(remote bool, m locales.Messages) menuEntry {
+	return a.bound(actToggleHidden, menuEntry{Icon: icons.ShowHidden, Label: hiddenLabel(m, remote), Checked: a.showsHidden(remote), Do: func() { a.toggleHidden(remote) }})
 }
 
 // extEditsAction is the header's button for the pane's external edits,

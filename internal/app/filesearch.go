@@ -360,7 +360,7 @@ func (a *App) searchBody(c *ui.Context, cn *conn, remote bool, key string, tok t
 	zoom := a.settings.FilesScale()
 	dense := theme.Dense(*c.Theme())
 	dense.FontSize, dense.Spacing = dense.FontSize*zoom, dense.Spacing*zoom
-	ui.Themed(c.Key(key+":dense"), dense).Background(ui.Transparent).Grow(1).FillWidth().MinHeight(0).Children(func() {
+	ui.Themed(c.Key(key+":dense"), dense).Background(ui.Transparent).Grow(1).FillWidth().MinHeight(0).HandleInput(a.filesZoomInput(cn.fs)).Children(func() {
 		list := ui.List(c.Key(key+":results"), &sr.list, len(rs), func(i int) {
 			mt := rs[i]
 			muted := tok.TextMuted

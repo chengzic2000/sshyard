@@ -96,6 +96,8 @@ type Transfer struct {
 	// allowUnsafeDst records explicit authorization to write into a
 	// world-writable non-sticky remote folder using hardened upload mode.
 	allowUnsafeDst bool
+	// expected stays fixed over pauses and retries of a previewed transfer.
+	expected *expectedFiles
 	// stopping is set while a transfer asked to pause or cancel is still
 	// running: State already says what was last asked (a resume or retry
 	// meanwhile sets it back to Running) and the run settles to that
@@ -288,6 +290,15 @@ func newPartName(dst string, remote bool) string {
 
 func (ts *Transfers) add(t *Transfer) int {
 	ts.mu.Lock()
+	ts.appendLocked(t)
+	ts.pump()
+	id := t.ID
+	ts.mu.Unlock()
+	ts.changed()
+	return id
+}
+
+func (ts *Transfers) appendLocked(t *Transfer) {
 	ts.next++
 	t.ID = ts.next
 	if t.Dir == Upload {
@@ -295,11 +306,6 @@ func (ts *Transfers) add(t *Transfer) int {
 	}
 	t.part = newPartName(t.Dst, remoteDst(t.Dir))
 	ts.list = append(ts.list, t)
-	ts.pump()
-	id := t.ID
-	ts.mu.Unlock()
-	ts.changed()
-	return id
 }
 
 // pump starts queued transfers while there is room. Under ts.mu.
@@ -410,7 +416,7 @@ func (ts *Transfers) attempts(ctx context.Context, t *Transfer) error {
 // permanent reports a failure that trying again cannot change: a missing
 // file, a refusal, or a path or folder the safety checks reject.
 func permanent(err error) bool {
-	for _, e := range []error{fs.ErrNotExist, fs.ErrPermission, ErrUnsafeName, ErrUnsafeRemoteName, ErrDstIsDir, ErrUnsafePath, ErrUnsafeDestination, ErrPartChanged} {
+	for _, e := range []error{fs.ErrNotExist, fs.ErrPermission, ErrUnsafeName, ErrUnsafeRemoteName, ErrDstIsDir, ErrUnsafePath, ErrUnsafeDestination, ErrPartChanged, ErrPlanChanged} {
 		if errors.Is(err, e) {
 			return true
 		}
@@ -539,6 +545,11 @@ func (ts *Transfers) channelOn(ctx context.Context, get func(context.Context) (*
 // copy makes one attempt at t, resuming from its part file, on new
 // channels when fresh.
 func (ts *Transfers) copy(ctx context.Context, t *Transfer, fresh bool) (err error) {
+	if t.expected != nil {
+		if err := t.validatePlan(); err != nil {
+			return err
+		}
+	}
 	c, done, err := ts.channel(ctx, t, fresh)
 	if err != nil {
 		return err
@@ -561,6 +572,14 @@ func (ts *Transfers) copy(ctx context.Context, t *Transfer, fresh bool) (err err
 		}
 		unsafeDst = u
 		src, dst = localFS{}, remote
+		if t.expected != nil {
+			local, err := destinationRoot(t.Src)
+			if err != nil {
+				return err
+			}
+			defer local.root.Close()
+			src = local
+		}
 	case Relay:
 		// Plans check the names the source server sent; one queued to an
 		// unsafe name anyway must not reach a part file in another folder.
@@ -602,12 +621,16 @@ func (ts *Transfers) copy(ctx context.Context, t *Transfer, fresh bool) (err err
 			return fmt.Errorf("sftp: %w", err)
 		}
 	}
-	// A folder where the file goes (a server's "../" makes the file the
-	// folder chosen) fails at once: its part file would sit beside it.
-	if di, err := dst.lstat(t.Dst); err == nil && di.IsDir() {
-		return fmt.Errorf("sftp: %s: %w", t.Dst, ErrDstIsDir)
+	if t.expected != nil {
+		defer func() {
+			if errors.Is(err, ErrPlanChanged) && t.partOwned {
+				if cleanup := ts.discardChangedPart(t, dst); cleanup != nil {
+					err = errors.Join(err, cleanup)
+				}
+			}
+		}()
 	}
-	fi, err := src.stat(t.Src)
+	fi, err := t.sourceInfo(src, dst)
 	if err != nil {
 		return err
 	}
@@ -664,7 +687,7 @@ func (ts *Transfers) copy(ctx context.Context, t *Transfer, fresh bool) (err err
 		} else if err := remote.resolve(part); err != nil {
 			return err
 		}
-		return dst.rename(part, t.Dst)
+		return t.commitPart(src, dst)
 	}
 	if off == 0 {
 		ts.mu.Lock()
@@ -801,10 +824,7 @@ func (ts *Transfers) copy(ctx context.Context, t *Transfer, fresh bool) (err err
 	ts.mu.Lock()
 	t.partReady = true
 	ts.mu.Unlock()
-	if err := dst.rename(part, t.Dst); err != nil {
-		return err
-	}
-	return nil
+	return t.commitPart(src, dst)
 }
 
 func dirOf(p string, remote bool) string {

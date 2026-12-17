@@ -77,7 +77,7 @@ func TestExternalEditorSettingsDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, s := range []Settings{Default(), legacy} {
-		if s.FileEditor != FileEditorBuiltin || len(s.ExternalEditors) != 0 || s.ExternalUpload != ExternalUploadAuto || !s.ExternalNotify || s.HideHiddenFiles || s.UploadFileMode != "" {
+		if s.FileEditor != FileEditorBuiltin || len(s.ExternalEditors) != 0 || s.ExternalUpload != ExternalUploadAuto || !s.ExternalNotify || s.HideHiddenLocal || s.HideHiddenRemote || s.UploadFileMode != "" {
 			t.Fatalf("unexpected file editing defaults: %+v", s)
 		}
 		if mode, ok := s.UploadMode(); mode != 0 || ok {
@@ -115,7 +115,7 @@ func TestExternalEditorSettingsRoundTrip(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "settings.json")
 	s := Default()
 	s.FileEditor, s.ExternalUpload, s.UploadFileMode = FileEditorExternal, ExternalUploadAsk, "000"
-	s.ExternalNotify, s.HideHiddenFiles = false, true
+	s.ExternalNotify, s.HideHiddenRemote = false, true
 	s.ExternalEditors = []ExternalEditor{{Name: "First", Program: "/usr/bin/first", Patterns: "*.txt"}, {Name: "Next", Program: "/usr/bin/next", Args: "--reuse {file}"}}
 	if err := Save(p, s); err != nil {
 		t.Fatal(err)
@@ -126,6 +126,30 @@ func TestExternalEditorSettingsRoundTrip(t *testing.T) {
 	}
 	if mode, ok := got.UploadMode(); mode != 0 || !ok {
 		t.Fatalf("explicit zero upload mode = %03o, %v", mode, ok)
+	}
+}
+
+// The one hidden-files switch older files kept hides both sides; the
+// sides are then switched on their own.
+func TestHiddenFilesSettingsPerSide(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(p, []byte(`{"hideHiddenFiles":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !old.HideHiddenLocal || !old.HideHiddenRemote || old.HideHiddenFiles {
+		t.Fatalf("old switch not moved to both sides: %+v", old)
+	}
+	old.HideHiddenRemote = false
+	if err := Save(p, old); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(p)
+	if err != nil || !got.HideHiddenLocal || got.HideHiddenRemote || got.HideHiddenFiles {
+		t.Fatalf("sides not kept apart: %+v %v", got, err)
 	}
 }
 

@@ -123,7 +123,8 @@ func TestSettingsIndexCoversPages(t *testing.T) {
 	// What a page shows only in a state the test does not set up.
 	conditional := map[string]bool{}
 	for _, l := range []string{m.DefaultShell(), m.FieldPort(), m.ApiAddress(), m.McpToken(), m.McpAddress(), m.McpSessions(),
-		m.AiReviewStrictness(), m.AiReviewWith(), m.AiReviewKind(), m.AiReviewModelName(), m.BackgroundFit()} {
+		m.AiReviewStrictness(), m.AiReviewWith(), m.AiReviewKind(), m.AiReviewModelName(), m.BackgroundFit(),
+		m.OpenAtLogin(), m.LoginShowWindow()} {
 		conditional[l] = true
 	}
 

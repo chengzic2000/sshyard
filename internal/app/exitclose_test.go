@@ -8,6 +8,7 @@ import (
 	"github.com/Licoy/sshyard/internal/session"
 	"github.com/Licoy/sshyard/internal/settings"
 	"github.com/Licoy/sshyard/internal/sshtest"
+	"github.com/Licoy/sshyard/locales"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -176,4 +177,14 @@ func TestSSHExitClosesPane(t *testing.T) {
 	if a.conns[c.id] != c {
 		t.Fatal("closed a pane connected again since its exit")
 	}
+
+	// The terminal shown once a focused one exits and closes takes the
+	// keyboard, so the next exit can be typed without a click.
+	kept := c
+	c = open()
+	label := locales.In("en").Terminal() + " " + h.Label()
+	waitDrained(t, a, tt, "new terminal focused", func() bool { return tt.Focused(label) })
+	exit(c, "exit")
+	waitDrained(t, a, tt, "pane closed", func() bool { return a.conns[c.id] == nil })
+	waitDrained(t, a, tt, "kept terminal focused", func() bool { return a.ws.ActiveTab().Focused().ID == kept.id && tt.Focused(label) })
 }

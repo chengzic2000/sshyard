@@ -36,3 +36,18 @@ func TestAppMenuLeavesAppShortcuts(t *testing.T) {
 	}
 	walk(appMenu().Items())
 }
+
+func TestStartsInTray(t *testing.T) {
+	for _, c := range []struct {
+		atLogin, showWindow, tray, want bool
+	}{
+		{true, false, true, true},
+		{false, false, true, false}, // opened by the user
+		{true, true, true, false},   // the window was asked for at login
+		{true, false, false, false}, // no tray to bring it back from
+	} {
+		if got := startsInTray(c.atLogin, c.showWindow, c.tray); got != c.want {
+			t.Errorf("startsInTray(%v, %v, %v) = %v", c.atLogin, c.showWindow, c.tray, got)
+		}
+	}
+}

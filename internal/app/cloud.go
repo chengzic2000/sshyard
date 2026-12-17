@@ -24,6 +24,7 @@ import (
 	"github.com/Licoy/sshyard/internal/backup/gist"
 	"github.com/Licoy/sshyard/internal/backup/s3"
 	"github.com/Licoy/sshyard/internal/backup/webdav"
+	"github.com/Licoy/sshyard/internal/ghcli"
 	"github.com/Licoy/sshyard/internal/icons"
 	"github.com/Licoy/sshyard/internal/keychain"
 	"github.com/Licoy/sshyard/internal/settings"
@@ -500,10 +501,11 @@ type targetForm struct {
 	auto  bool
 	every int
 	// busy is set while the password is derived, testing while the
-	// connection is tested; tested says it was reached
-	busy, testing bool
-	tested        string
-	err           string
+	// connection is tested, reading while GitHub CLI is asked for a
+	// gist's token; tested says it was reached, or the token read
+	busy, testing, reading bool
+	tested                 string
+	err                    string
 }
 
 func (a *App) openTargetForm(t *settings.BackupTarget) {
@@ -1125,7 +1127,14 @@ func (a *App) targetFields(c *ui.Context, m locales.Messages, tok theme.Tokens, 
 			ui.Field(c, m.S3AccessKey(), func() { formTextInput(c.Key("bt:user"), &f.user) })
 			ui.Field(c, m.S3SecretKey(), func() { formTextInput(c.Key("bt:secret"), &f.secret).Password().Placeholder(unchanged) })
 		case settings.BackupGist:
-			ui.Field(c, m.GistToken(), func() { formTextInput(c.Key("bt:secret"), &f.secret).Password().Placeholder(unchanged) })
+			ui.Field(c, m.GistToken(), func() {
+				ui.Row(c).Gap(8).AlignItems(ui.Center).FillWidth().Children(func() {
+					formTextInput(c.Key("bt:secret"), &f.secret).Password().Placeholder(unchanged).Label(m.GistToken()).Grow(1).Shrink(1)
+					if (IconButton{Icon: icons.GistTokenFromCLI, Label: m.ReadGitHubCLIToken(), Disabled: f.reading}).Clicked(c, "bt:ghtoken") {
+						a.readGitHubCLIToken(m, f)
+					}
+				})
+			})
 			ui.Field(c, m.GistID(), func() { formTextInput(c.Key("bt:gist"), &f.gistID).Placeholder(m.GistIDPlaceholder()) })
 		case settings.BackupFolder:
 			ui.Field(c, m.SyncFolderPath(), func() {
@@ -1159,6 +1168,7 @@ func (a *App) targetFields(c *ui.Context, m locales.Messages, tok theme.Tokens, 
 		switchRow(c, tok, "bt:pathstyle", m.S3PathStyle(), m.S3PathStyleNote(), &f.pathStyle, false)
 	case settings.BackupGist:
 		ui.Text(c, m.GistTokenNote()).FontSize(theme.Footnote).TextColor(tok.TextMuted)
+		ui.Text(c, m.GistTokenCLINote()).FontSize(theme.Footnote).TextColor(tok.TextMuted)
 		notice(c, "bt:gistnote", icons.Info, tok.Accent, m.GistNotice())
 	case settings.BackupFolder:
 		a.folderNotes(c, m, tok, f)
@@ -1293,6 +1303,46 @@ func (a *App) pickTargetFolder(m locales.Messages, f *targetForm) {
 			}
 		})
 	}()
+}
+
+// readGitHubCLIToken fills the gist place's token field with the token
+// GitHub CLI is logged in with, read once off the UI thread; saving keeps
+// it in the encrypted local store as a typed one.
+func (a *App) readGitHubCLIToken(m locales.Messages, f *targetForm) {
+	if f.reading {
+		return
+	}
+	f.reading, f.err, f.tested = true, "", ""
+	ctx := a.cloudCtx
+	go func() {
+		tok, err := ghcli.Read(ctx)
+		a.post(func() {
+			f.reading = false
+			switch {
+			case a.target != f || targetKinds[f.kind] != settings.BackupGist:
+			case err != nil:
+				f.err = gitHubCLIErrText(m, err)
+			default:
+				f.secret, f.tested = tok, m.GitHubCLITokenRead()
+			}
+		})
+	}()
+}
+
+// gitHubCLIErrText says why GitHub CLI gave no token; never the token.
+func gitHubCLIErrText(m locales.Messages, err error) string {
+	var failed *ghcli.FailedError
+	switch {
+	case errors.Is(err, ghcli.ErrNotFound):
+		return m.ErrGitHubCLINotFound()
+	case errors.Is(err, ghcli.ErrTimeout):
+		return m.ErrGitHubCLITimeout()
+	case errors.Is(err, ghcli.ErrInvalid):
+		return m.ErrGitHubCLIInvalid()
+	case errors.As(err, &failed):
+		return m.ErrGitHubCLIFailed(failed.Hint)
+	}
+	return m.ErrGeneric(err.Error())
 }
 
 // folderNotes are what to know of a folder place.

@@ -549,7 +549,10 @@ func TestIdleChannelClosesAfterTimeout(t *testing.T) {
 	}
 	sub.release(t.Context(), nil)
 	waitIdle(t, c, 0)
-	if sub.closed.Err() == nil {
+	// drop removes the channel under the pool lock, then closes it after unlocking.
+	select {
+	case <-sub.closed.Done():
+	case <-time.After(2 * time.Second):
 		t.Fatal("expired channel left open")
 	}
 }

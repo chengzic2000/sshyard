@@ -907,3 +907,76 @@ func TestClosingFilesFocusesFirstTerminal(t *testing.T) {
 		t.Fatalf("focusReq %d, focused %v after closing a hidden tab's files pane", a.focusReq, tab.Focused())
 	}
 }
+
+// Closing the focused pane of the tab shown, by ⌘W, the tab's close
+// button or a shell's exit, gives the keyboard on: to a terminal left in
+// the tab, else to the focused pane of the tab shown in its place. A pane
+// not focused, or in a tab not shown, leaves the keyboard alone.
+func TestClosingFocusedPaneRefocuses(t *testing.T) {
+	a, _ := newTestApp(t)
+	pane := func(k layout.Kind) *conn {
+		a.nextConn++
+		c := &conn{id: a.nextConn, kind: k}
+		a.conns[c.id] = c
+		return c
+	}
+	left := pane(layout.Terminal)
+	leftTab := a.ws.Open(left.item())
+	files, term, gone := pane(layout.Files), pane(layout.Terminal), pane(layout.Terminal)
+	tab := a.ws.Open(files.item())
+	a.ws.Place(term.item(), tab.Focus, layout.Right)
+	a.ws.Place(gone.item(), tab.Focus, layout.Bottom)
+	right := pane(layout.Terminal)
+	rightTab := a.ws.Open(right.item())
+
+	// In a split, a terminal left in the tab takes it, not the files pane
+	// the layout falls back on.
+	a.ws.Activate(gone.id)
+	a.focusReq = 0
+	a.CloseSession(gone.id)
+	if tab.Focused().ID != term.id || a.focusReq != term.id {
+		t.Fatalf("focused %v, focusReq %d, want the terminal %d", tab.Focused(), a.focusReq, term.id)
+	}
+
+	// A pane not focused leaves the keyboard alone.
+	other := pane(layout.Terminal)
+	a.ws.Place(other.item(), tab.Focus, layout.Bottom)
+	a.ws.Activate(term.id)
+	a.focusReq = 0
+	a.CloseSession(other.id)
+	if a.focusReq != 0 || tab.Focused().ID != term.id {
+		t.Fatalf("focusReq %d, focused %v after closing a pane not focused", a.focusReq, tab.Focused())
+	}
+
+	// A tab not shown leaves the keyboard alone.
+	a.focusReq = 0
+	a.closeTab(rightTab)
+	if a.focusReq != 0 || a.ws.ActiveTab() != tab {
+		t.Fatalf("focusReq %d, active %v after closing a tab not shown", a.focusReq, a.ws.ActiveTab())
+	}
+
+	// The whole tab closed: the tab shown in its place takes it, at the
+	// pane focused there.
+	right = pane(layout.Terminal)
+	rightTab = a.ws.Open(right.item())
+	a.ws.Activate(term.id)
+	a.focusReq = 0
+	a.closeTab(tab)
+	if a.ws.ActiveTab() != rightTab || a.focusReq != right.id {
+		t.Fatalf("active %v, focusReq %d, want the next tab's terminal %d", a.ws.ActiveTab(), a.focusReq, right.id)
+	}
+
+	// The last tab closed: the one before it takes it.
+	a.focusReq = 0
+	a.CloseFocused()
+	if a.ws.ActiveTab() != leftTab || a.focusReq != left.id {
+		t.Fatalf("active %v, focusReq %d, want the previous tab's terminal %d", a.ws.ActiveTab(), a.focusReq, left.id)
+	}
+
+	// No tab left: nothing to focus.
+	a.focusReq = 0
+	a.CloseFocused()
+	if a.focusReq != 0 || len(a.ws.Tabs) != 0 {
+		t.Fatalf("focusReq %d, %d tabs", a.focusReq, len(a.ws.Tabs))
+	}
+}

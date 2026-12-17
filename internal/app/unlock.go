@@ -168,6 +168,8 @@ func (a *App) probeUnlock() {
 			a.unlock.probing = false
 			if err == nil && !a.unlock.busy {
 				a.acceptUnlock(nil)
+			} else if err != nil {
+				a.notifyLockedMCP()
 			}
 		})
 	}()

@@ -6,10 +6,10 @@ package remote
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,7 +18,6 @@ import (
 	"github.com/Licoy/sshyard/internal/ai/policy"
 	"github.com/Licoy/sshyard/internal/session"
 	"golang.org/x/crypto/ssh"
-	"mvdan.cc/sh/v3/syntax"
 )
 
 const (
@@ -38,6 +37,12 @@ const (
 	// KillGrace is how long a cancel waits after SIGTERM before SIGKILL.
 	KillGrace = 5 * time.Second
 )
+
+// ErrInvalidCommand means the command or directory cannot be a shell argument.
+var ErrInvalidCommand = errors.New("remote: command or working directory contains a null byte")
+
+// ErrStartUnconfirmed means the shell exited successfully without a process marker.
+var ErrStartUnconfirmed = errors.New("remote: command start could not be confirmed")
 
 // ErrStopUnconfirmed means the remote command's cleanup could not be verified.
 var ErrStopUnconfirmed = errors.New("remote: command stop could not be confirmed")
@@ -178,6 +183,7 @@ func acquire(ctx context.Context, c *ssh.Client) (func(), error) {
 // context.DeadlineExceeded. Cancel and timeout send SSH SIGTERM, then
 // stop the process group, escalating to SIGKILL after KillGrace. If the
 // stop cannot be verified, the error also matches ErrStopUnconfirmed.
+// Invalid input and an unconfirmed start return 1 with an error.
 func (r *Runner) Run(ctx context.Context, cmd, dir string, stdout, stderr io.Writer) (int, error) {
 	return r.RunWithTimeout(ctx, cmd, dir, stdout, stderr, r.cmdTimeout)
 }
@@ -213,12 +219,13 @@ func (r *Runner) RunWithTimeout(ctx context.Context, cmd, dir string, stdout, st
 	if !time.Now().Before(deadline) {
 		return -1, context.DeadlineExceeded
 	}
-	script, err := wrap(cmd, dir)
+	prefix := rand.Text() + " "
+	script, err := wrap(cmd, dir, prefix)
 	if err != nil {
-		return -1, err
+		return 1, err
 	}
 	idC := make(chan mark, 1)
-	errOut := &markerWriter{rest: stderr, id: idC}
+	errOut := &markerWriter{prefix: []byte(prefix), rest: stderr, id: idC}
 	// cmdCtx is not the caller's context: cancelling that closes the
 	// channel and leaves a non-PTY process running. Stop the command first.
 	cmdCtx, cancelCmd := context.WithCancel(context.Background())
@@ -226,9 +233,15 @@ func (r *Runner) RunWithTimeout(ctx context.Context, cmd, dir string, stdout, st
 	var sess atomic.Pointer[ssh.Session]
 	errc := make(chan error, 1)
 	go func() {
-		errc <- session.ExecStarted(cmdCtx, r.client, script, stdout, errOut, func(s *ssh.Session) {
+		err := session.ExecScriptStarted(cmdCtx, r.client, script, stdout, errOut, func(s *ssh.Session) {
 			sess.Store(s)
 		})
+		// Wait has drained stderr. Check the marker here, even if the
+		// select below receives the exit before it receives the id.
+		if sess.Load() != nil {
+			err = errOut.finish(err)
+		}
+		errc <- err
 	}()
 	timer := time.NewTimer(time.Until(deadline))
 	defer timer.Stop()
@@ -256,7 +269,7 @@ func timeoutErr(ctx context.Context) error {
 }
 
 // halt signals the command, kills what the marker named, and waits until
-// ExecStarted returns. The channel stays open until that kill finishes.
+// ExecScriptStarted returns. The channel stays open until that kill finishes.
 func (r *Runner) halt(reason error, sess *atomic.Pointer[ssh.Session], id mark, idC <-chan mark, errc <-chan error, cancelCmd context.CancelFunc) (int, error) {
 	if idC != nil {
 		select {
@@ -297,7 +310,7 @@ func (r *Runner) stop(sess *ssh.Session, id mark) error {
 	kctx, cancel := context.WithTimeout(context.Background(), KillGrace+4*time.Second)
 	defer cancel()
 	var buf bytes.Buffer
-	err := session.Exec(kctx, r.client, killScript(id), &buf, io.Discard)
+	err := session.ExecScriptStarted(kctx, r.client, killScript(id), &buf, io.Discard, nil)
 	what := "process"
 	if id.group {
 		what = "process group"
@@ -324,8 +337,6 @@ const pidTreeAwk = `{if ($1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/) c[$2]=c[$2]" "$1} E
 
 func killScript(id mark) string {
 	steps := int(KillGrace / (100 * time.Millisecond))
-	// One line, then sh -c, so a POSIX login shell runs it. $'' quoting
-	// would break dash, which has no ANSI-C quotes.
 	var body string
 	if id.group {
 		body = fmt.Sprintf(`kill -TERM -%d 2>/dev/null || true; i=0; while kill -0 -%d 2>/dev/null; do if [ "$i" -ge %d ]; then break; fi; i=$((i+1)); sleep 0.1; done; if kill -0 -%d 2>/dev/null; then kill -KILL -%d 2>/dev/null || true; sleep 0.2; fi; if kill -0 -%d 2>/dev/null; then echo STILL_ALIVE; exit 1; fi; exit 0`, id.id, id.id, steps, id.id, id.id, id.id)
@@ -339,11 +350,7 @@ func killScript(id mark) string {
 		// killed; children can survive.
 		body = fmt.Sprintf(`ids=%d; found=$(ps -A -o pid=,ppid= | awk -v r=%d '%s'); if [ -n "$found" ]; then ids=$found; fi; for p in $ids; do kill -TERM "$p" 2>/dev/null || true; done; i=0; alive=0; while :; do alive=0; for p in $ids; do if kill -0 "$p" 2>/dev/null; then alive=1; fi; done; if [ "$alive" -eq 0 ]; then break; fi; if [ "$i" -ge %d ]; then break; fi; i=$((i+1)); sleep 0.1; done; if [ "$alive" -eq 1 ]; then for p in $ids; do kill -KILL "$p" 2>/dev/null || true; done; sleep 0.2; fi; for p in $ids; do if kill -0 "$p" 2>/dev/null; then echo STILL_ALIVE; exit 1; fi; done; exit 0`, id.id, id.id, pidTreeAwk, steps)
 	}
-	q, err := syntax.Quote(body, syntax.LangBash)
-	if err != nil {
-		return body
-	}
-	return "sh -c " + q
+	return body + "\n"
 }
 
 func mapExit(reason, err error) (int, error) {
@@ -357,6 +364,9 @@ func mapExit(reason, err error) (int, error) {
 	if reason != nil {
 		return -1, errors.Join(reason, ErrStopUnconfirmed, err)
 	}
+	if errors.Is(err, ErrStartUnconfirmed) {
+		return 1, err
+	}
 	return -1, err
 }
 
@@ -365,106 +375,23 @@ func mapExit(reason, err error) (int, error) {
 // leader (OpenSSH), because setsid then forks. perl setpgrp is the same
 // kind of group on hosts without setsid (macOS). The last branch shares
 // the session group and reports a pid.
-func wrap(cmd, dir string) (string, error) {
-	group, err := commandScript("SSHYARD_PGID", cmd, dir)
-	if err != nil {
-		return "", err
+func wrap(cmd, dir, prefix string) (string, error) {
+	if strings.IndexByte(cmd, 0) >= 0 || strings.IndexByte(dir, 0) >= 0 {
+		return "", ErrInvalidCommand
 	}
-	pid, err := commandScript("SSHYARD_PID", cmd, dir)
-	if err != nil {
-		return "", err
-	}
-	return "if command -v setsid >/dev/null 2>&1 && setsid -w true >/dev/null 2>&1; then exec setsid -w sh -c " + group +
-		"; elif command -v perl >/dev/null 2>&1; then exec perl -e 'setpgrp(0,0); exec @ARGV or die' sh -c " + group +
-		"; else exec sh -c " + pid + "; fi", nil
-}
-
-func commandScript(marker, cmd, dir string) (string, error) {
-	qcmd, err := syntax.Quote(cmd, syntax.LangBash)
-	if err != nil {
-		return "", err
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "printf '%s %%s\\n' $$ >&2; ", marker)
-	if dir != "" {
-		qdir, err := syntax.Quote(dir, syntax.LangBash)
-		if err != nil {
-			return "", err
-		}
-		b.WriteString("cd -- ")
-		b.WriteString(qdir)
-		b.WriteString(" && ")
-	}
-	b.WriteString("exec sh -c ")
-	b.WriteString(qcmd)
-	return syntax.Quote(b.String(), syntax.LangBash)
-}
-
-type markerWriter struct {
-	rest io.Writer
-	id   chan mark
-	buf  []byte
-	done bool
-}
-
-func (m *markerWriter) Write(p []byte) (int, error) {
-	if m.done {
-		return m.writeRest(p)
-	}
-	m.buf = append(m.buf, p...)
-	i := bytes.IndexByte(m.buf, '\n')
-	if i < 0 {
-		if len(m.buf) > 128 {
-			m.done = true
-			b := m.buf
-			m.buf = nil
-			return m.writeRest(b)
-		}
-		return len(p), nil
-	}
-	line := string(m.buf[:i])
-	rest := append([]byte(nil), m.buf[i+1:]...)
-	m.buf = nil
-	m.done = true
-	if id, ok := parseMarker(line); ok {
-		select {
-		case m.id <- id:
-		default:
-		}
-	} else if line != "" {
-		rest = append(append([]byte(line), '\n'), rest...)
-	}
-	if len(rest) > 0 {
-		if _, err := m.writeRest(rest); err != nil {
-			return len(p), err
-		}
-	}
-	return len(p), nil
-}
-
-func (m *markerWriter) writeRest(p []byte) (int, error) {
-	if m.rest == nil || len(p) == 0 {
-		return len(p), nil
-	}
-	return m.rest.Write(p)
-}
-
-func parseMarker(line string) (mark, bool) {
-	line = strings.TrimRight(line, "\r")
-	group := false
-	var rest string
-	switch {
-	case strings.HasPrefix(line, "SSHYARD_PGID "):
-		group = true
-		rest = line[len("SSHYARD_PGID "):]
-	case strings.HasPrefix(line, "SSHYARD_PID "):
-		rest = line[len("SSHYARD_PID "):]
-	default:
-		return mark{}, false
-	}
-	n, err := strconv.Atoi(strings.TrimSpace(rest))
-	if err != nil || n <= 1 {
-		return mark{}, false
-	}
-	return mark{id: n, group: group}, true
+	// Pass the command and directory once as literal arguments. Only the
+	// final sh -c interprets the command, with EOF instead of script input.
+	group := session.ShellQuote(prefix + "SSHYARD_PGID")
+	pid := session.ShellQuote(prefix + "SSHYARD_PID")
+	return `set -- sh -c 'printf "%s %s\n" "$3" "$$" >&2
+if [ -n "$2" ]; then cd -- "$2" || exit $?; fi
+exec sh -c -- "$1" </dev/null' sh ` + session.ShellQuote(cmd) + " " + session.ShellQuote(dir) + `
+if command -v setsid >/dev/null 2>&1 && setsid -w true >/dev/null 2>&1; then
+  exec setsid -w "$@" ` + group + `
+elif command -v perl >/dev/null 2>&1; then
+  exec perl -e 'setpgrp(0,0); exec @ARGV or die' "$@" ` + group + `
+else
+  exec "$@" ` + pid + `
+fi
+`, nil
 }

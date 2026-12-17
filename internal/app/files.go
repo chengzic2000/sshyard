@@ -19,7 +19,6 @@ import (
 	"github.com/Licoy/sshyard/internal/icons"
 	"github.com/Licoy/sshyard/internal/layout"
 	"github.com/Licoy/sshyard/internal/session"
-	"github.com/Licoy/sshyard/internal/settings"
 	"github.com/Licoy/sshyard/internal/sftpsvc"
 	"github.com/Licoy/sshyard/internal/theme"
 	"github.com/Licoy/sshyard/locales"
@@ -153,9 +152,7 @@ func visibleEntries(es []sftpsvc.Entry, showHidden bool) []sftpsvc.Entry {
 	if showHidden {
 		return es
 	}
-	return slices.DeleteFunc(slices.Clone(es), func(e sftpsvc.Entry) bool {
-		return e.Name != ".." && strings.HasPrefix(e.Name, ".")
-	})
+	return slices.DeleteFunc(slices.Clone(es), sftpsvc.Entry.IsHidden)
 }
 
 func (sd *sideList) setShowHidden(show bool) {
@@ -361,6 +358,8 @@ type filesState struct {
 	local       localSide
 	localActive bool
 	transfers   *sftpsvc.Transfers
+	// zoomWheel zooms the rows with the wheel and pinches (filesZoomInput).
+	zoomWheel wheelZoom
 	// ask is the open name or mode dialog (new folder or file, rename,
 	// permissions), del the delete confirmation, conflict the same-name
 	// dialog of a transfer being planned.
@@ -370,6 +369,7 @@ type filesState struct {
 	delOpen      bool
 	conflict     *conflictAsk
 	conflictOpen bool
+	compare      *compareAsk
 	// unsafeDst confirms uploading or copying into world-writable non-sticky
 	// remote folders (such as 0777); trustedUnsafeDirs remembers folders
 	// approved for this pane's session.
@@ -479,6 +479,11 @@ func (fs *filesState) side(remote bool) *sideList {
 }
 
 func (fs *filesState) close() {
+	fs.cancelCompare()
+	if fs.planning != nil {
+		fs.planning.cancel()
+		fs.planning = nil
+	}
 	fs.stopExternalEdits()
 	fs.transfers.CancelAll()
 	if fs.working != nil {
@@ -875,6 +880,7 @@ func (a *App) plan(cn, from *conn, d sftpsvc.Direction, paths []string, dir stri
 			return
 		}
 	}
+	cn.fs.cancelCompare()
 	if cn.fs.planning != nil {
 		cn.fs.planning.cancel()
 	}
@@ -926,39 +932,7 @@ func (a *App) plan(cn, from *conn, d sftpsvc.Direction, paths []string, dir stri
 			if d == sftpsvc.Relay {
 				ask.from, ask.fromName = a.transferClient(from), from.host.Label()
 			}
-			if d != sftpsvc.Download {
-				policy := a.settings.EffectiveUnsafeUploadDir()
-				switch {
-				case policy == settings.UnsafeUploadAllow:
-					ask.allowAllUnsafe = true
-				case len(unsafeDirs) > 0 && policy == settings.UnsafeUploadDeny:
-					if d != sftpsvc.Upload {
-						cn.fs.skipped = nil
-					} else {
-						cn.fs.uploadSkipped = nil
-					}
-					a.filesErr(cn, true, sftpsvc.ErrUnsafeDestination)
-					return
-				case len(unsafeDirs) > 0:
-					var need []string
-					approved := map[string]bool{}
-					for _, ud := range unsafeDirs {
-						if cn.fs.trustedUnsafeDirs[ud] {
-							approved[ud] = true
-						} else {
-							need = append(need, ud)
-						}
-					}
-					if len(approved) > 0 {
-						ask.allowUnsafeDirs = approved
-					}
-					if len(need) > 0 {
-						cn.fs.unsafeDst, cn.fs.unsafeDstOpen = &unsafeDstAsk{ask: ask, dirs: need}, true
-						return
-					}
-				}
-			}
-			a.resolveConflicts(cn, ask)
+			a.checkUnsafeDst(cn, ask, unsafeDirs)
 		})
 	}()
 }
@@ -991,25 +965,6 @@ func (a *App) filesErr(cn *conn, remote bool, err error) {
 		cn.fs.local.err, cn.fs.local.listErr = msg, false
 	}
 	a.invalidate()
-}
-
-// resolveConflicts goes on through ask's items from ask.at: it asks about
-// the next one already there, or, with none left, queues them.
-func (a *App) resolveConflicts(cn *conn, ask *conflictAsk) {
-	for ; ask.at < len(ask.items); ask.at++ {
-		it := ask.items[ask.at]
-		if it.IsDir || !it.Exists {
-			continue
-		}
-		if ask.all {
-			ask.choice[ask.at] = ask.last
-			continue
-		}
-		cn.fs.conflict, cn.fs.conflictOpen = ask, true
-		return
-	}
-	cn.fs.conflict, cn.fs.conflictOpen = nil, false
-	a.enqueue(cn, ask)
 }
 
 // enqueue makes the folders of a plan resolved and queues its files.
@@ -1048,8 +1003,10 @@ func (a *App) enqueue(cn *conn, ask *conflictAsk) {
 					dst = sftpsvc.UniqueName(dst, up, taken)
 				}
 				chosen[dst] = true
-				allowUnsafe := ask.allowAllUnsafe || ask.allowUnsafeDirs[path.Clean(path.Dir(dst))]
+				allowUnsafe := ask.allowsUnsafe(dst)
 				switch {
+				case ask.checked(i):
+					ts.AddChecked(ask.dir, it, allowUnsafe)
 				case ask.dir == sftpsvc.Relay && allowUnsafe:
 					ts.AddRelayAllowUnsafe(ask.from, ask.fromName, it.Src, dst, it.Rel)
 				case ask.dir == sftpsvc.Relay:
@@ -1215,7 +1172,8 @@ func (a *App) fileTable(c *ui.Context, cn *conn, remote bool, m locales.Messages
 	sd.rows = sd.rows[:0]
 	dense := theme.Dense(*c.Theme())
 	dense.FontSize, dense.Spacing = dense.FontSize*zoom, dense.Spacing*zoom
-	ui.Themed(c.Key(key+":dense"), dense).Background(ui.Transparent).Grow(1).FillWidth().MinHeight(0).Children(func() {
+	zoomInput := a.filesZoomInput(fs)
+	ui.Themed(c.Key(key+":dense"), dense).Background(ui.Transparent).Grow(1).FillWidth().MinHeight(0).HandleInput(zoomInput).Children(func() {
 		tb = ui.Table(c.Key(key), list, cols, len(es), func(row, col int) {
 			e := es[row]
 			on := sd.chosen.Has(e.Name)
@@ -1240,6 +1198,9 @@ func (a *App) fileTable(c *ui.Context, cn *conn, remote bool, m locales.Messages
 					// or not, so that a double click opens a row the first
 					// click chose, and takes the right clicks over it.
 					name.HandleInput(func(ev ui.InputEvent) bool {
+						if ev.Kind == ui.InputZoom {
+							return zoomInput(ev) // a pinch goes to the innermost handler alone
+						}
 						if ev.Kind != ui.InputPointerDown || ev.Button != 1 {
 							return false
 						}
@@ -1308,7 +1269,7 @@ func (a *App) fileTable(c *ui.Context, cn *conn, remote bool, m locales.Messages
 		// The menu closed: the keys go back to the rows, unless a dialog
 		// it opened takes them.
 		sd.refocus = false
-		if !fs.askOpen && !fs.delOpen && !fs.compressOpen && !fs.infoOpen && !fs.previewOpen && !fs.unsafeDstOpen {
+		if !fs.askOpen && !fs.delOpen && !fs.compressOpen && !fs.infoOpen && !fs.previewOpen && !fs.unsafeDstOpen && fs.compare == nil {
 			tb.Focus()
 		}
 	}
@@ -1579,7 +1540,9 @@ func (a *App) filesBody(c *ui.Context, t *layout.Tab, n *layout.Node, cn *conn, 
 									l.toggleSearch()
 								}
 							}},
-						a.hiddenAction("lhidden", m),
+						a.hiddenAction("lhidden", false, m),
+						{Key: "compare", Button: IconButton{Icon: icons.Forward, Label: m.CompareDirs(), Disabled: !a.canCompare(cn), Size: Tiny},
+							Do: func() { a.compareDirs(cn) }},
 						{Key: "lmkdir", Button: IconButton{Icon: icons.NewFolder, Label: m.LocalNewFolder(), Disabled: l.drivesView, Size: Tiny},
 							Do: func() {
 								if !l.drivesView {
@@ -1641,7 +1604,7 @@ func (a *App) filesBody(c *ui.Context, t *layout.Tab, n *layout.Node, cn *conn, 
 					Do: func() { a.listAgain(cn, true) }},
 				barAction{Key: "rsearch", Button: IconButton{Icon: icons.Search, Label: m.SearchRemoteFiles(), Active: s.search != nil, Toggle: true, Disabled: off, Size: Tiny},
 					Do: s.toggleSearch},
-				a.hiddenAction("rhidden", m),
+				a.hiddenAction("rhidden", true, m),
 				barAction{Key: "rmkdir", Button: IconButton{Icon: icons.NewFolder, Label: m.RemoteNewFolder(), Disabled: off, Size: Tiny},
 					Do: func() { fs.ask, fs.askOpen = &nameAsk{kind: askMkdir, remote: true}, true }})
 			if !dual {
@@ -1787,6 +1750,7 @@ func (a *App) filesBody(c *ui.Context, t *layout.Tab, n *layout.Node, cn *conn, 
 	a.deleteView(c, cn, m)
 	a.unsafeDstView(c, cn, m)
 	a.conflictView(c, cn, m)
+	a.compareView(c, cn, m)
 	a.openAskView(c, cn, m)
 	a.withView(c, cn, tok, m)
 	a.extViews(c, cn, tok, m)
@@ -1827,18 +1791,69 @@ func (a *App) toggleDual() {
 	a.ApplySettings(st)
 }
 
-// toggleHidden shows the dotfiles in every files pane and the next ones,
-// or no longer (settings.HideHiddenFiles).
-func (a *App) toggleHidden() {
-	st := a.settings
-	st.HideHiddenFiles = !st.HideHiddenFiles
-	a.ApplySettings(st)
+// showsHidden reports whether the remote, or the local, side of the files
+// panes shows its hidden files (settings.HideHiddenRemote, HideHiddenLocal).
+func (a *App) showsHidden(remote bool) bool {
+	if remote {
+		return !a.settings.HideHiddenRemote
+	}
+	return !a.settings.HideHiddenLocal
 }
 
-// hiddenAction is a files pane's button for its dotfiles (toggleHidden).
-func (a *App) hiddenAction(key string, m locales.Messages) barAction {
-	return barAction{Key: key, Button: IconButton{Icon: icons.ShowHidden, Label: m.ShowHiddenFiles(), Active: !a.settings.HideHiddenFiles, Toggle: true, Size: Tiny},
-		Do: a.toggleHidden}
+// toggleHidden shows the hidden files of the remote, or the local, side
+// of every files pane and the next ones, or no longer; the other side
+// stays as it is.
+func (a *App) toggleHidden(remote bool) {
+	st := a.settings
+	if remote {
+		st.HideHiddenRemote = !st.HideHiddenRemote
+	} else {
+		st.HideHiddenLocal = !st.HideHiddenLocal
+	}
+	if err := a.ApplySettings(st); err != nil {
+		a.toastError(err.Error())
+	}
+}
+
+// toggleHiddenHere is the shortcut's toggleHidden: of the side of the
+// focused files pane its input last went to (the remote side while the
+// pane shows no local one), said in a toast, since the other side keeps
+// its own. With no files pane focused it does nothing.
+func (a *App) toggleHiddenHere() {
+	cn := a.focused()
+	if a.page != pageWorkspace || cn == nil || cn.kind != layout.Files || cn.fs == nil {
+		return
+	}
+	remote := !(a.settings.FilesDual && cn.fs.localActive)
+	a.toggleHidden(remote)
+	shown := a.showsHidden(remote)
+	a.toast(func(m locales.Messages) ui.Toast {
+		t := m.HiddenRemoteHidden()
+		switch {
+		case remote && shown:
+			t = m.HiddenRemoteShown()
+		case !remote && shown:
+			t = m.HiddenLocalShown()
+		case !remote:
+			t = m.HiddenLocalHidden()
+		}
+		return ui.Toast{ID: "hiddenfiles", Title: t}
+	})
+}
+
+// hiddenLabel names the switch of a side's hidden files.
+func hiddenLabel(m locales.Messages, remote bool) string {
+	if remote {
+		return m.ShowHiddenRemote()
+	}
+	return m.ShowHiddenLocal()
+}
+
+// hiddenAction is the button of a files pane's remote, or local, side for
+// its hidden files (toggleHidden).
+func (a *App) hiddenAction(key string, remote bool, m locales.Messages) barAction {
+	return barAction{Key: key, Button: IconButton{Icon: icons.ShowHidden, Label: hiddenLabel(m, remote), Active: a.showsHidden(remote), Toggle: true, Size: Tiny},
+		Do: func() { a.toggleHidden(remote) }}
 }
 
 // pickUpload asks for files, or a folder, to upload into the remote
